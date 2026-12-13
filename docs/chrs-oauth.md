@@ -36,11 +36,11 @@ Altalk 主界面
 | 服务 | 地址 | 启动 |
 | --- | --- | --- |
 | MySQL 8.0 | `127.0.0.1:3306` | Windows 服务 `MySQL80` |
-| CHRS 后端 | `http://127.0.0.1:5050` | `cd C:\chrs-new-website\backend; php artisan serve --host=127.0.0.1 --port=5050` |
-| CHRS 前端 | `http://127.0.0.1:5173` | `cd C:\chrs-new-website\frontend; npm run dev` |
-| Altalk | `http://127.0.0.1:5180` | `python -m http.server 5180 --bind 127.0.0.1 --directory altalk` |
+| CHRS 后端 | `http://127.0.0.1:5050` | `cd <CHRS 后端目录>; php artisan serve --host=127.0.0.1 --port=5050` |
+| CHRS 前端 | `http://127.0.0.1:5173` | `cd <CHRS 前端目录>; npm run dev` |
+| Altalk | `http://127.0.0.1:5180` | `python -m http.server 5180 --bind 127.0.0.1` |
 
-Vite 固定 5173（`strictPort: true`）。8080 在本机是 Steam，不要用。
+Vite 固定 5173（`strictPort: true`）。8080 常被别的程序占用（例如 Steam），不要用。
 
 ## 3. CHRS 后端
 
@@ -99,7 +99,7 @@ GET 返回授权页需要的上下文：
     "sub": "OATHTEST",
     "uuid": "OATHTEST",
     "name": "OAuth 测试",
-    "email": "oauth-test@altalk.local",
+    "email": "user@example.com",
     "avatar_url": null,
     "provider": "chrs"
   }
@@ -207,7 +207,7 @@ Altalk 会显示「你取消了 CHRS 授权，随时可以重试。」
 
 ## 5. Altalk 端
 
-`altalk/assets/js/app.js`：
+`assets/js/app.js`：
 
 - 常量：`CHRS_FRONT = 'http://127.0.0.1:5173'`、`CHRS_API = 'http://127.0.0.1:5050/api'`、`CHRS_CLIENT_ID = 'altalk'`。
 - 生成 `state`、`code_verifier`，存 `sessionStorage`（`altalk.oauth.state` / `altalk.oauth.verifier`）。
@@ -244,12 +244,7 @@ Altalk 会显示「你取消了 CHRS 授权，随时可以重试。」
 12. 昵称同步：Altalk「我」页点个人卡片 → 输入新名字 → 选「同步到 CHRS」→ `PATCH /api/user/name` 返回 200，页面名字与 `altalk.auth.v1.name` 同步；`GET /api/user` 读到同一个新名字（测试后已还原）。
 13. 昵称仅本地：选「仅本地」保存后页面显示新名字并出现“仅本地”标记，刷新仍保留；`/api/oauth/userinfo` 的 CHRS 名字不变。切回「同步到 CHRS」后标记消失，CHRS 名字更新。
 
-测试账号（本机 `chrswebsite` 库）：
-
-```
-oauth-test@altalk.local / Altalk123!   # 昵称 OAuth 测试
-player@altalk.local   / Altalk123!     # 昵称 CHR_Mxxx-，可在「我」页改名
-```
+测试账号请在你自己的 CHRS 实例里注册或创建（本机数据库自行准备），本文不记录任何账号密码。
 
 ## 7. 已知限制
 
@@ -267,13 +262,13 @@ player@altalk.local   / Altalk123!     # 昵称 CHR_Mxxx-，可在「我」页�
 Get-Service MySQL80 | Start-Service
 
 # 2. CHRS backend
-Start-Process php -ArgumentList 'artisan','serve','--host=127.0.0.1','--port=5050' -WorkingDirectory 'C:\chrs-new-website\backend'
+Start-Process php -ArgumentList 'artisan','serve','--host=127.0.0.1','--port=5050' -WorkingDirectory '<CHRS 后端目录>'
 
 # 3. CHRS frontend
-Start-Process pwsh -ArgumentList '-NoProfile','-Command',"Set-Location 'C:\chrs-new-website\frontend'; npm run dev" -WindowStyle Hidden
+Start-Process pwsh -ArgumentList '-NoProfile','-Command',"Set-Location '<CHRS 前端目录>'; npm run dev" -WindowStyle Hidden
 
-# 4. Altalk
-Start-Process python -ArgumentList '-m','http.server','5180','--bind','127.0.0.1','--directory','C:\Users\caing\Documents\deepseek-harness\default-workspace\altalk' -WindowStyle Hidden
+# 4. Altalk（在 Altalk 仓库根目录执行）
+Start-Process python -ArgumentList '-m','http.server','5180','--bind','127.0.0.1' -WindowStyle Hidden
 ```
 
-打开 <http://127.0.0.1:5180>，用上面的测试账号登录。
+打开 <http://127.0.0.1:5180>，用你自己的 CHRS 账号登录。

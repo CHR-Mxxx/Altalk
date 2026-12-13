@@ -8,7 +8,7 @@ Altalk 的 AI 只出现在 **联系人 Tab → 角色私聊** 里。群聊是纯
 浏览器 (Altalk)
   │  POST http://127.0.0.1:5190/api/chat
   ▼
-本地 Node 代理 (altalk/server/server.js)
+本地 Node 代理 (server/server.js)
   │  POST https://api.deepseek.com/chat/completions
   ▼
 DeepSeek API
@@ -19,8 +19,8 @@ DeepSeek API
 ## 启动
 
 ```bash
-cd altalk\server
-# 编辑 config.json，填入 apiKey
+cd server
+# 复制 config.example.json 为 config.json，填入 apiKey
 node server.js
 ```
 
@@ -41,7 +41,7 @@ node server.js
 $env:DEEPSEEK_API_KEY = "sk-..."
 $env:DEEPSEEK_BASE_URL = "https://api.deepseek.com"
 $env:DEEPSEEK_MODEL = "deepseek-chat"
-node altalk\server\server.js
+node server\server.js
 ```
 
 健康检查：
@@ -53,7 +53,7 @@ curl http://127.0.0.1:5190/api/health
 
 `configured:false` 表示代理自己的 config.json 里没有 Key；此时如果「AI 接口」里填了 Key，代理会把它转交给上游。两者都没有时，私聊会显示：
 
-> AI 回复失败：还没有配置 API Key。请把 key 填进 altalk/server/config.json 的 apiKey，或在「AI 接口」里填写 Key，然后重试。
+> AI 回复失败：还没有配置 API Key。请把 key 填进 server/config.json 的 apiKey，或在「AI 接口」里填写 Key，然后重试。
 
 群聊不受影响。
 
@@ -133,7 +133,7 @@ curl http://127.0.0.1:5190/api/health
 
 ## 前端行为
 
-- `altalk/assets/js/app.js` 里 `askAiReply(session)`：
+- `assets/js/app.js` 里 `askAiReply(session)`：
   - 只对 `session.kind === 'private'` 生效；
   - 把角色人设（游戏、名字、阵营、`tag`）写进 system prompt；
   - 把历史消息映射成 `user` / `assistant`（玩家 = user，角色 = assistant）；

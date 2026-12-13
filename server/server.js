@@ -108,7 +108,7 @@ async function handleChat(req, res) {
   const isLocalUpstream = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(baseUrl);
   if (!apiKey && !isLocalUpstream) {
     send(res, 503, {
-      error: '还没有配置 API Key。请把 key 填进 altalk/server/config.json 的 apiKey，或在「AI 接口」里填写 Key，然后重试。',
+      error: '还没有配置 API Key。请把 key 填进 server/config.json 的 apiKey，或在「AI 接口」里填写 Key，然后重试。',
       code: 'missing_api_key'
     });
     return;

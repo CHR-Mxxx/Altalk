@@ -28,14 +28,14 @@ Altalk 本身是静态页面，但完整体验需要 **MySQL + CHRS 后端 + CHR
 ### 1. CHRS 后端（Laravel）
 
 ```powershell
-cd C:\chrs-new-website\backend
+cd <你的 CHRS 后端目录>
 php artisan serve --host=127.0.0.1 --port=5050
 ```
 
 ### 2. CHRS 前端（Vue）
 
 ```powershell
-cd C:\chrs-new-website\frontend
+cd <你的 CHRS 前端目录>
 npm run dev
 ```
 
@@ -44,29 +44,27 @@ Vite 配置固定为 `http://127.0.0.1:5173`。
 ### 3. AI 代理（可选，但私聊需要）
 
 ```powershell
-node altalk/server/server.js
+# 在 Altalk 仓库根目录执行
+node server/server.js
 ```
 
-默认监听 `http://127.0.0.1:5190`。把 DeepSeek / Agnes / OpenAI 兼容接口的 Key 填进 `altalk/server/config.json` 的 `apiKey`，或者使用 `DEEPSEEK_API_KEY` 环境变量。前端「我 → AI 接口」里也可以临时填 URL、Key 和模型。
+默认监听 `http://127.0.0.1:5190`。把 DeepSeek / Agnes / OpenAI 兼容接口的 Key 填进 `server/config.json` 的 `apiKey`（从 `server/config.example.json` 复制一份），或者使用 `DEEPSEEK_API_KEY` 环境变量。前端「我 → AI 接口」里也可以临时填 URL、Key 和模型。
 
 同一个代理也负责保存录像：`POST /api/record` 会把前端生成的 `.webm` 写到桌面 `Altalk 录制` 文件夹；`GET /api/health` 会返回 `recordDir`。因此**录制视频时 5190 必须启动**。
 
 ### 4. Altalk 静态页面
 
 ```powershell
-python -m http.server 5180 --bind 127.0.0.1 --directory altalk
+# 在 Altalk 仓库根目录执行
+python -m http.server 5180 --bind 127.0.0.1
 ```
 
 打开 **http://127.0.0.1:5180/**。
 
-### 测试账号
-
-- CHRS：`player@altalk.local`
-- 密码：`Altalk123!`
-
 ## 登录方式
 
 - 只保留 **CHRS 账号登录**，通过本地 CHRS 实现 OAuth 2.0 Authorization Code + PKCE。
+- 账号由你自己的 CHRS 实例提供（在其注册页注册）；README 不包含任何测试账号或密码。
 - 首次授权后 Altalk 只读取昵称、头像和邮箱，不接触密码。
 - access token 1 小时；refresh token 30 天，刷新时轮换；退出登录会调用 revoke。
 - OAuth 细节见 [docs/chrs-oauth.md](docs/chrs-oauth.md)。
@@ -150,27 +148,31 @@ Minecraft 分类共 36 位：24 位 YouTuber + 12 位模组生物/人。Verity �
 ## 目录
 
 ```text
-altalk/
-  index.html
-  assets/
-    css/app.css
-    js/data.js       # 基础 5 个游戏 + 群预设
-    js/ba-schale.js  # SchaleDB 蔚蓝档案角色 / 换皮表
-    js/roster.js     # Vocaloid / MCYT / PJSK / 番剧扩展
-    js/mcyt.js       # MCYT 与模组角色补充
-    js/roster-more.js # 285 位补全角色（AI 待接入）
-    fonts/Blueaka.woff2
-    img/avatars/     # BA 283 张 SchaleDB 立绘 + 其他圈子已有立绘；其余用首字占位
-  scripts/
-    build-ba-schale.js  # SchaleDB 导入 / 换皮合并 / 立绘下载
-    students.cn.json    # SchaleDB 数据缓存
-  server/
-    server.js        # 本地 OpenAI 兼容代理 + 录像落盘
-    config.json
-  docs/
-    chrs-oauth.md
-    ai-chat.md
-    screenshots/
+index.html
+assets/
+  css/app.css
+  js/data.js        # 圈子（游戏）定义 + 群聊预设
+  js/ba-schale.js   # SchaleDB 蔚蓝档案角色 / 换皮表
+  js/roster.js      # Vocaloid / MCYT / PJSK / 番剧扩展
+  js/mcyt.js        # MCYT 与模组角色补充
+  js/roster-more.js # 补全角色（未接入 AI，显示「敬请期待」）
+  js/app.js         # 渲染、会话、AI 私聊、录制、登录
+  fonts/Blueaka.woff2
+  img/avatars/      # SchaleDB 立绘 + 各圈子头像；缺失时用首字占位
+scripts/
+  build-ba-schale.js  # SchaleDB 导入 / 换皮合并 / 立绘下载
+  expand-roster.js    # 批量补角色
+  add-mcyt.js         # MCYT / 模组角色补充
+  render-mc-heads.js  # 生成 MC 头像
+  render_mc_heads.py  # 同上，Python 版
+  students.cn.json    # SchaleDB 数据缓存
+server/
+  server.js           # 本地 OpenAI 兼容代理 + 录像落盘
+  config.example.json # 配置模板（复制为 config.json 再填 key）
+docs/
+  chrs-oauth.md
+  ai-chat.md
+  screenshots/
 ```
 
 ## 加角色
