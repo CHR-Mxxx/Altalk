@@ -1156,6 +1156,7 @@ img {
   display: flex;
   align-items: center;
   gap: 7px;
+  min-width: 0;
   font-size: 15px;
   font-weight: 650;
   letter-spacing: -0.01em;
@@ -1449,6 +1450,13 @@ img {
 .msg-system .icon {
   width: 12px;
   height: 12px;
+}
+.msg-system .sys-time {
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  opacity: 0.62;
+  margin-right: 1px;
 }
 
 /* empty chat */
@@ -4297,6 +4305,12 @@ body.auth-mode .app {
 }
 
 /* ---------- group roles, member management, replication (0.3) ---------- */
+.chat-title .chat-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .chat-title .title-edit {
   display: inline-flex;
   align-items: center;
@@ -4611,6 +4625,22 @@ body.auth-mode .app {
   border-radius: 9px;
   font-size: 12px;
   font-weight: 650;
+}
+.group-info-actions .group-add-open {
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: #eef3ff;
+  border: 1px solid #dbe4ff;
+  color: #2c5be0;
+}
+.group-info-actions .group-add-open .icon {
+  width: 13px;
+  height: 13px;
+}
+.group-add-modal .group-body {
+  padding-top: 4px;
 }
 .edit-msg-modal .rename-field textarea {
   min-height: 112px;

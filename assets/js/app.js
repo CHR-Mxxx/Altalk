@@ -148,6 +148,9 @@
     groupQuery: '',
     groupName: '',
     groupError: '',
+    groupAddSelected: [],
+    groupAddGame: 'all',
+    groupAddQuery: '',
     privateSection: 'groups',
     skins: {},
     seedVersion: 0,
@@ -606,7 +609,7 @@
       <button class="settings-row" data-action="about">
         <span class="settings-icon">${icon('i-info')}</span>
         <span class="settings-label">关于 Altalk</span>
-        <span class="settings-value">0.4.0</span>
+        <span class="settings-value">0.4.1</span>
         ${icon('i-chevron', 'chev')}
       </button>
       <button class="settings-row danger" data-action="reset">
@@ -720,12 +723,12 @@
     const chatIdHTML = isG
       ? `${groupAvatarHTML(s, 'av-44')}
         <div class="chat-meta">
-          <div class="chat-title">${esc(s.title)}<button class="title-edit" data-action="rename-group" title="修改群名" aria-label="修改群名">${icon('i-edit')}</button><span class="mode-badge no-ai">群聊 · 无 AI</span></div>
+          <div class="chat-title"><span class="chat-title-text">${esc(s.title)}</span><button class="title-edit" data-action="rename-group" title="修改群名" aria-label="修改群名">${icon('i-edit')}</button><span class="mode-badge no-ai">群聊 · 无 AI</span></div>
           <div class="chat-sub">${groupPeopleCount(s)} 位成员 · ${esc(groupRoleSummary(s))}</div>
         </div>`
       : `${avatarHTML(c, 'av-38', { presence: true })}
         <div class="chat-meta">
-          <div class="chat-title">${esc(c.name)}${state.showGameTag ? `<span class="game-chip">${esc(c.section || g.name)}</span>` : ''}<span class="mode-badge ai">AI</span></div>
+          <div class="chat-title"><span class="chat-title-text">${esc(c.name)}</span>${state.showGameTag ? `<span class="game-chip">${esc(c.section || g.name)}</span>` : ''}<span class="mode-badge ai">AI</span></div>
           <div class="chat-sub">AI 私聊 · ${esc(c.tag)}</div>
         </div>`;
 
@@ -743,7 +746,8 @@
           <button class="back-btn" data-action="back" aria-label="返回">${icon('i-back')}</button>
           <div class="chat-id">${chatIdHTML}</div>
           <div class="chat-actions">
-            ${isG ? `<button class="icon-btn group-info-btn" data-action="group-info" title="群成员与身份" aria-label="群成员与身份">${icon('i-users')}</button>` : ''}
+            ${isG ? `<button class="icon-btn group-add-btn" data-action="group-add" title="添加成员" aria-label="添加成员">${icon('i-plus')}</button>
+            <button class="icon-btn group-info-btn" data-action="group-info" title="群成员与身份" aria-label="群成员与身份">${icon('i-users')}</button>` : ''}
             ${replayControl}
             <button class="icon-btn export-btn" data-action="export" title="导出图片" aria-label="导出图片">${icon('i-download')}</button>
             <button class="icon-btn" data-action="chat-menu" title="更多" aria-label="更多">${icon('i-more')}</button>
@@ -751,7 +755,8 @@
         </header>
 
         <div class="pop chat-menu-pop" id="chatMenu">
-          ${isG ? `<button class="pop-item" data-action="group-info"><span class="pop-ico">${icon('i-users')}</span>群成员与身份</button>
+          ${isG ? `<button class="pop-item" data-action="group-add"><span class="pop-ico">${icon('i-plus')}</span>添加成员</button>
+          <button class="pop-item" data-action="group-info"><span class="pop-ico">${icon('i-users')}</span>群成员与身份</button>
           <button class="pop-item" data-action="rename-group"><span class="pop-ico">${icon('i-edit')}</span>修改群名</button>` : ''}
           <button class="pop-item danger" data-action="clear-chat"><span class="pop-ico">${icon('i-trash')}</span>清空聊天记录</button>
           <button class="pop-item danger" data-action="delete-chat"><span class="pop-ico">${icon('i-x')}</span>删除这段对话</button>
@@ -833,7 +838,7 @@
     let prev = null;
     for (const m of visibleMessages) {
       if (m.kind === 'system') {
-        html += `<div class="msg-system"><span>${icon('i-bell')}${esc(m.text)}</span></div>`;
+        html += `<div class="msg-system"><span>${icon('i-bell')}${m.time ? `<em class="sys-time">${esc(m.time)}</em>` : ''}${esc(m.text)}</span></div>`;
         prev = null;
         continue;
       }
@@ -1462,7 +1467,7 @@
       toast('群聊至少保留一位成员。');
       return;
     }
-    if (!window.confirm(`将 ${c.name} 移出群聊？这会生成一条群提示，且无法撤销。`)) return;
+    if (!window.confirm(`将 ${c.name} 踢出群聊？这会生成一条群提示，且无法撤销。`)) return;
     s.members = s.members.filter((id) => id !== charId);
     s.admins = s.admins.filter((id) => id !== charId);
     if (s.char === charId) s.char = s.members[0];
@@ -1471,7 +1476,7 @@
       id: 'm' + uid(),
       from: 'system',
       kind: 'system',
-      text: `群主 ${groupOwnerLabel(s)} 将 ${c.name} 移出了群聊`,
+      text: `群主 ${groupOwnerLabel(s)} 将 ${c.name} 踢出了群`,
       time: nowTime()
     });
     s.time = '刚刚';
@@ -1479,7 +1484,135 @@
     save();
     renderAll();
     renderOverlay();
-    toast(`${c.name} 已被移出群聊`);
+    toast(`${c.name} 已被踢出群聊`);
+  }
+
+  /* ---------------- group member adding ---------------- */
+  function groupAddCandidates() {
+    const s = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+    if (!s || !isGroup(s)) return [];
+    const have = new Set(s.members);
+    const q = state.groupAddQuery.trim().toLowerCase();
+    return CHARACTERS.filter((c) => {
+      if (have.has(c.id)) return false;
+      if (state.groupAddGame !== 'all' && c.game !== state.groupAddGame) return false;
+      if (!q) return true;
+      const g = GAME_MAP[c.game];
+      return (
+        c.name.toLowerCase().includes(q) ||
+        (c.tag || '').toLowerCase().includes(q) ||
+        (c.section || '').toLowerCase().includes(q) ||
+        (g ? g.name.toLowerCase().includes(q) : false)
+      );
+    });
+  }
+
+  function openGroupAdd() {
+    const s = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+    if (!s || !isGroup(s) || !groupCanManage(s)) return;
+    state.infoId = s.id;
+    state.groupAddSelected = [];
+    state.groupAddQuery = '';
+    state.groupAddGame = 'all';
+    state.modal = 'group-add';
+    closeMenus();
+    renderOverlay();
+    const input = document.getElementById('addSearch');
+    if (input) {
+      input.focus();
+      input.select();
+    }
+  }
+
+  function renderGroupAddTabs() {
+    const host = $('#addTabs');
+    if (!host) return;
+    host.innerHTML =
+      `<button class="picker-tab ${state.groupAddGame === 'all' ? 'active' : ''}" data-action="add-game" data-game="all" style="--gc:#b9bfc9"><span class="dot"></span>全部</button>` +
+      GAMES.map(
+        (g) =>
+          `<button class="picker-tab ${state.groupAddGame === g.id ? 'active' : ''}" data-action="add-game" data-game="${g.id}" style="--gc:${g.color}" title="${esc(g.name)}"><span class="dot"></span>${esc(gameLabel(g))}</button>`
+      ).join('');
+  }
+
+  function renderGroupAddGrid() {
+    const host = $('#addGrid');
+    if (!host) return;
+    const list = groupAddCandidates();
+    if (!list.length) {
+      host.innerHTML = `<div class="picker-empty">没有更多可添加的角色</div>`;
+      return;
+    }
+    host.innerHTML = list
+      .map((c) => {
+        const g = gameOf(c);
+        const picked = state.groupAddSelected.includes(c.id);
+        return `<button type="button" class="pick-item add-item ${picked ? 'checked' : ''}" data-action="add-pick" data-char="${c.id}" aria-pressed="${picked ? 'true' : 'false'}">
+          <span class="pick-check" style="${picked ? '' : 'display:none'}">${icon('i-check')}</span>
+          ${avatarHTML(c, '')}
+          <span class="pick-name">${esc(c.name)}</span>
+          <span class="pick-tag">${esc(c.section || gameLabel(g))}</span>
+        </button>`;
+      })
+      .join('');
+  }
+
+  function updateGroupAddModal() {
+    const count = state.groupAddSelected.length;
+    const cnt = $('#addCount');
+    if (cnt) cnt.textContent = count ? `已选 ${count} 位` : '选择要添加的角色';
+    const btn = $('#addConfirm');
+    if (btn) {
+      btn.disabled = count === 0;
+      btn.textContent = count ? `添加 ${count} 位` : '添加';
+    }
+  }
+
+  function toggleGroupAddPick(charId) {
+    const i = state.groupAddSelected.indexOf(charId);
+    if (i >= 0) state.groupAddSelected.splice(i, 1);
+    else state.groupAddSelected.push(charId);
+    const el = document.querySelector(`#addGrid .add-item[data-char="${charId}"]`);
+    if (el) {
+      const on = state.groupAddSelected.includes(charId);
+      el.classList.toggle('checked', on);
+      el.setAttribute('aria-pressed', on ? 'true' : 'false');
+      const chk = el.querySelector('.pick-check');
+      if (chk) chk.style.display = on ? '' : 'none';
+    }
+    updateGroupAddModal();
+  }
+
+  function confirmGroupAdd() {
+    const ids = state.groupAddSelected.slice();
+    if (!ids.length) return;
+    closeModal();
+    addGroupMembers(ids);
+  }
+
+  function addGroupMembers(ids) {
+    const s = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+    if (!s || !isGroup(s) || !groupCanManage(s)) return;
+    const have = new Set(s.members);
+    const fresh = ids.filter((id) => CHAR_MAP[id] && !have.has(id));
+    if (!fresh.length) {
+      toast('这些角色已经在群里了。');
+      return;
+    }
+    s.members = s.members.concat(fresh);
+    const names = fresh.map((id) => CHAR_MAP[id].name).join('、');
+    s.messages.push({
+      id: 'm' + uid(),
+      from: 'system',
+      kind: 'system',
+      text: `群主 ${groupOwnerLabel(s)} 将 ${names} 拉进了群`,
+      time: nowTime()
+    });
+    s.time = '刚刚';
+    s.preview = s.messages[s.messages.length - 1].text;
+    save();
+    renderAll();
+    toast(`已将 ${names} 拉进群`);
   }
 
   /* ---------------- message editing / replay ---------------- */
@@ -1634,7 +1767,8 @@
   }
 
   function recordLayout(ctx, m, s) {
-    if (m.kind === 'system') return { type: 'system', text: m.text || '', height: 48 };
+    if (m.kind === 'system')
+      return { type: 'system', text: m.time ? `${m.time}  ${m.text || ''}` : m.text || '', height: 48 };
     if (m.kind === 'story') return { type: 'story', title: m.title || '羁绊剧情', sub: m.sub || '', height: 124 };
     if (m.kind === 'choice') {
       const options = Array.isArray(m.options) ? m.options : [];
@@ -2155,7 +2289,7 @@
             ${groupRoleBadge(info, m.id)}
             ${groupCanManage(info) && role !== 'owner' ? `<div class="member-actions">
               <button type="button" class="mini-btn" data-action="toggle-admin" data-id="${esc(m.id)}">${role === 'admin' ? '取消管理员' : '设为管理员'}</button>
-              <button type="button" class="mini-btn danger" data-action="kick-member" data-id="${esc(m.id)}">移出群聊</button>
+              <button type="button" class="mini-btn danger" data-action="kick-member" data-id="${esc(m.id)}">踢出群聊</button>
             </div>` : ''}
           </div>`;
         })
@@ -2177,9 +2311,10 @@
                 ${groupRoleBadge(info, 'me')}
               </div>
               ${rows}
-              <div class="member-note">${icon('i-info')}你是群聊创作者，可以修改群名、设置管理员和移出成员；群主是角色身份，所有操作会以群主的名义生成一条系统提示，不会发送给 AI。</div>
+              <div class="member-note">${icon('i-info')}你是群聊创作者，可以添加或踢出成员、修改群名、设置管理员；所有操作会以群主的名义在对话里生成一条带时间的系统提示，不会发送给 AI。</div>
             </div>
             <div class="group-info-actions">
+              <button type="button" class="rename-cancel group-add-open" data-action="group-add">${icon('i-plus')}添加成员</button>
               <button type="button" class="rename-cancel" data-action="rename-group">修改群名</button>
               <button type="button" class="rename-save" data-action="close-modal">完成</button>
             </div>
@@ -2230,6 +2365,51 @@
             e.preventDefault();
             saveGroupName();
           }
+        });
+      }
+      return;
+    }
+
+    if (state.modal === 'group-add') {
+      const info = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+      if (!info || !isGroup(info)) {
+        closeModal();
+        return;
+      }
+      const count = state.groupAddSelected.length;
+      root.innerHTML = `
+        <div class="overlay" data-action="overlay-close">
+          <div class="modal group-add-modal" role="dialog" aria-modal="true" aria-label="添加成员">
+            <div class="modal-head">
+              <div>
+                <div class="modal-title">添加成员</div>
+                <div class="modal-sub">把角色拉进「${esc(info.title)}」，会生成一条带时间的群提示</div>
+              </div>
+              <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
+            </div>
+            <label class="modal-search">
+              ${icon('i-search')}
+              <input id="addSearch" type="text" placeholder="搜索角色、阵营或作品" autocomplete="off" spellcheck="false" value="${esc(state.groupAddQuery)}">
+            </label>
+            <div class="picker-tabs" id="addTabs"></div>
+            <div class="modal-body group-body"><div class="picker-grid" id="addGrid"></div></div>
+            <div class="group-foot">
+              <span class="group-count" id="addCount"></span>
+              <div class="group-foot-actions">
+                <button type="button" class="rename-cancel" data-action="close-modal">取消</button>
+                <button type="button" class="group-create" id="addConfirm" data-action="confirm-group-add" ${count ? '' : 'disabled'}>${count ? `添加 ${count} 位` : '添加'}</button>
+              </div>
+            </div>
+          </div>
+        </div>`;
+      renderGroupAddTabs();
+      renderGroupAddGrid();
+      updateGroupAddModal();
+      const search = $('#addSearch');
+      if (search) {
+        search.addEventListener('input', () => {
+          state.groupAddQuery = search.value;
+          renderGroupAddGrid();
         });
       }
       return;
@@ -2434,7 +2614,7 @@
           <div class="modal-head">
             <div>
               <div class="modal-title">关于 Altalk</div>
-              <div class="modal-sub">Preview 0.4.0</div>
+              <div class="modal-sub">Preview 0.4.1</div>
             </div>
             <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
           </div>
@@ -2555,7 +2735,7 @@
         <p><b>M3 · 可动</b>：时间轴播放器、视频 / GIF 导出、BGM 与音效。</p>
         <p><b>M4 · 可扩展</b>：AI 剧本工坊、更多游戏数据包、桌面与移动端打包。</p>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Preview 0.4.0 · 仅本地保存</div>
+      <div class="version-row"><span class="version-dot"></span>Preview 0.4.1 · 仅本地保存</div>
     </div></div>`;
   }
 
@@ -2582,7 +2762,7 @@
         <span class="pill">Local-first</span>
         <span class="pill">Blueaka</span>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.4.0 · 2026.12</div>
+      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.4.1 · 2026.12</div>
     </div></div>`;
   }
 
@@ -2718,7 +2898,7 @@
             </div>
             <div class="auth-quote">「老师，今天也一起偷懒吧。」<span>— 星野 · 阿拜多斯</span></div>
           </div>
-          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.4.0</span></div>
+          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.4.1</span></div>
         </aside>
 
         <main class="auth-panel">
@@ -3523,6 +3703,21 @@
         break;
       case 'group-info':
         openGroupInfo();
+        break;
+      case 'group-add':
+        closeMenus();
+        openGroupAdd();
+        break;
+      case 'add-pick':
+        toggleGroupAddPick(el.dataset.char);
+        break;
+      case 'add-game':
+        state.groupAddGame = el.dataset.game;
+        renderGroupAddTabs();
+        renderGroupAddGrid();
+        break;
+      case 'confirm-group-add':
+        confirmGroupAdd();
         break;
       case 'rename-group':
         openGroupRename();
