@@ -7,6 +7,8 @@
 
   const STORAGE_KEY = 'altalk.preview.v1';
   const AUTH_KEY = 'altalk.auth.v1';
+  // 2 = 群主默认是“我”，角色只能做名义群主；旧数据加载时统一迁移过来。
+  const OWNER_MODEL = 2;
   const ACCOUNTS_KEY = 'altalk.accounts.v1';
   const CHRS_URL = 'https://chrs.kai-dian.com/login';
   const DEMO_CODE = '123456';
@@ -97,7 +99,8 @@
       session.admins = [];
       session.title = CHAR_MAP[session.char] ? CHAR_MAP[session.char].name : session.title;
     } else {
-      session.owner = CHAR_MAP[session.owner] && members.includes(session.owner) ? session.owner : members[0];
+      session.owner =
+        session.owner === 'me' ? 'me' : CHAR_MAP[session.owner] && members.includes(session.owner) ? session.owner : 'me';
       session.admins = (Array.isArray(session.admins) ? session.admins : []).filter(
         (id) => id !== session.owner && CHAR_MAP[id] && members.includes(id)
       );
@@ -197,7 +200,8 @@
           profileName: state.profileName,
           nameOverride: state.nameOverride,
           skins: state.skins,
-          seedVersion: state.seedVersion
+          seedVersion: state.seedVersion,
+          ownerModel: OWNER_MODEL
         })
       );
     } catch (e) {
@@ -240,6 +244,13 @@
       state.sessions = seed();
       state.seedVersion = Number(typeof SEED_VERSION === 'number' ? SEED_VERSION : 1);
     }
+    if (Number((data && data.ownerModel) || 0) < OWNER_MODEL) {
+      state.sessions.forEach((s) => {
+        if (!isGroup(s)) return;
+        s.owner = 'me';
+        s.admins = (s.admins || []).filter((id) => CHAR_MAP[id] && s.members.includes(id));
+      });
+    }
     if (!state.sessions.some((s) => s.id === state.activeId)) {
       state.activeId = state.sessions[0] ? state.sessions[0].id : null;
     }
@@ -272,14 +283,25 @@
   };
   const groupMemberText = (s) => membersOf(s).map((c) => c.name).join('、');
   const groupPeopleCount = (s) => (s && isGroup(s) ? membersOf(s).length + 1 : 0);
+  const meLabel = () => state.profileName || '我';
   const groupRole = (s, id) =>
     !s ? 'member' : id === 'me' ? 'creator' : s.owner === id ? 'owner' : s.admins.includes(id) ? 'admin' : 'member';
-  const groupRoleLabel = (s, id) => ({ owner: '群主', admin: '管理员', member: '成员', creator: '创作者' }[groupRole(s, id)]);
+  const groupRoleLabel = (s, id) =>
+    ({ owner: '名义群主', admin: '管理员', member: '成员', creator: '群主' }[groupRole(s, id)]);
   const groupRoleBadge = (s, id) => `<span class="role-badge ${groupRole(s, id)}">${groupRoleLabel(s, id)}</span>`;
-  const groupOwnerLabel = (s) => (s && s.owner === 'me' ? '我' : s && CHAR_MAP[s.owner] ? CHAR_MAP[s.owner].name : '我');
+  const nominalOwnerName = (s) => (s && s.owner && s.owner !== 'me' && CHAR_MAP[s.owner] ? CHAR_MAP[s.owner].name : '');
   const groupAdminsText = (s) => (s && s.admins.length ? s.admins.map((id) => CHAR_MAP[id] && CHAR_MAP[id].name).filter(Boolean).join('、') : '暂无');
-  const groupRoleSummary = (s) =>
-    `群主 ${groupOwnerLabel(s)}${s && s.admins.length ? ` · 管理员 ${groupAdminsText(s)}` : ''}`;
+  const groupRoleSummary = (s) => {
+    const nominal = nominalOwnerName(s);
+    return `群主 ${meLabel()}${nominal ? ` · 名义群主 ${nominal}` : ''}${s && s.admins.length ? ` · 管理员 ${groupAdminsText(s)}` : ''}`;
+  };
+  // 添加成员不限于群主：谁在发言就记在谁名下；踢人/改名/管理员始终记在“我”名下。
+  const groupActorName = (s) => {
+    const sp = String(state.speaker || 'me');
+    const id = sp.indexOf('char:') === 0 ? sp.slice(5) : '';
+    if (id && s && Array.isArray(s.members) && s.members.includes(id) && CHAR_MAP[id]) return CHAR_MAP[id].name;
+    return meLabel();
+  };
   const groupCanManage = (s) => !!s && isGroup(s);
 
   function insertSession(s) {
@@ -582,6 +604,14 @@
         <span class="settings-label">显示作品标签</span>
         <span class="switch ${state.showGameTag ? 'on' : ''}" role="switch" aria-checked="${state.showGameTag}"></span>
       </button>
+      <div class="section-gap"></div>
+      <label class="settings-row settings-range" for="replayIntervalSetting">
+        <span class="settings-icon">${icon('i-play')}</span>
+        <span class="settings-label">录制间隔</span>
+        <input id="replayIntervalSetting" class="settings-input" type="number" min="300" max="10000" step="100"
+          value="${state.replayInterval}" inputmode="numeric" aria-label="录制间隔毫秒">
+        <span class="settings-unit">毫秒 / 条</span>
+      </label>
       <div class="section-gap"></div>
       <div class="settings-row">
         <span class="settings-icon">${icon('i-user')}</span>
@@ -1357,7 +1387,7 @@
       kind: 'group',
       char: first.id,
       members,
-      owner: first.id,
+      owner: 'me',
       admins: [],
       title,
       pinned: false,
@@ -1365,7 +1395,7 @@
       time: '刚刚',
       preview: '群聊已创建',
       messages: [
-        { id: 'm' + uid(), from: 'system', kind: 'system', text: `我 创建了群聊「${title}」`, time: nowTime() }
+        { id: 'm' + uid(), from: 'system', kind: 'system', text: `${meLabel()} 创建了群聊「${title}」`, time: nowTime() }
       ]
     };
     state.sessions.unshift(session);
@@ -1418,7 +1448,7 @@
     if (value !== s.title) {
       const old = s.title;
       s.title = value;
-      s.messages.push({ id: 'm' + uid(), from: 'system', kind: 'system', text: `群主 ${groupOwnerLabel(s)} 将群名从「${old}」改为「${value}」`, time: nowTime() });
+      s.messages.push({ id: 'm' + uid(), from: 'system', kind: 'system', text: `${meLabel()} 将群名从「${old}」改为「${value}」`, time: nowTime() });
       s.time = '刚刚';
       s.preview = s.messages[s.messages.length - 1].text;
     }
@@ -1434,7 +1464,7 @@
     const c = CHAR_MAP[charId];
     if (!s || !c || !isGroup(s) || !groupCanManage(s)) return;
     if (s.owner === charId) {
-      toast('群主不能设为管理员。');
+      toast('先取消名义群主，再设为管理员。');
       return;
     }
     const isAdmin = s.admins.includes(charId);
@@ -1444,7 +1474,7 @@
       id: 'm' + uid(),
       from: 'system',
       kind: 'system',
-      text: isAdmin ? `群主 ${groupOwnerLabel(s)} 取消了 ${c.name} 的管理员` : `群主 ${groupOwnerLabel(s)} 将 ${c.name} 设为管理员`,
+      text: isAdmin ? `${meLabel()} 取消了 ${c.name} 的管理员` : `${meLabel()} 将 ${c.name} 设为管理员`,
       time: nowTime()
     });
     s.time = '刚刚';
@@ -1459,10 +1489,6 @@
     const s = state.sessions.find((x) => x.id === state.infoId) || activeSession();
     const c = CHAR_MAP[charId];
     if (!s || !c || !isGroup(s) || !groupCanManage(s)) return;
-    if (s.owner === charId) {
-      toast('群主不能被移出群聊。');
-      return;
-    }
     if (s.members.length <= 1) {
       toast('群聊至少保留一位成员。');
       return;
@@ -1470,13 +1496,14 @@
     if (!window.confirm(`将 ${c.name} 踢出群聊？这会生成一条群提示，且无法撤销。`)) return;
     s.members = s.members.filter((id) => id !== charId);
     s.admins = s.admins.filter((id) => id !== charId);
+    if (s.owner === charId) s.owner = 'me';
     if (s.char === charId) s.char = s.members[0];
     if (state.speaker === 'char:' + charId) state.speaker = 'me';
     s.messages.push({
       id: 'm' + uid(),
       from: 'system',
       kind: 'system',
-      text: `群主 ${groupOwnerLabel(s)} 将 ${c.name} 踢出了群`,
+      text: `${meLabel()} 将 ${c.name} 踢出了群`,
       time: nowTime()
     });
     s.time = '刚刚';
@@ -1485,6 +1512,29 @@
     renderAll();
     renderOverlay();
     toast(`${c.name} 已被踢出群聊`);
+  }
+
+  // 名义群主：只改称呼，踢人/改名/管理员权限一直在“我”手里。
+  function setGroupOwner(charId) {
+    const s = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+    const c = CHAR_MAP[charId];
+    if (!s || !c || !isGroup(s) || !groupCanManage(s)) return;
+    const back = s.owner === charId;
+    s.owner = back ? 'me' : charId;
+    if (!back) s.admins = s.admins.filter((id) => id !== charId);
+    s.messages.push({
+      id: 'm' + uid(),
+      from: 'system',
+      kind: 'system',
+      text: back ? `${meLabel()} 把群主收回给自己` : `${meLabel()} 将 ${c.name} 设为名义群主`,
+      time: nowTime()
+    });
+    s.time = '刚刚';
+    s.preview = s.messages[s.messages.length - 1].text;
+    save();
+    renderAll();
+    renderOverlay();
+    toast(back ? '群主已回到你这里' : `${c.name} 现在是名义群主，踢人权限仍在你这里`);
   }
 
   /* ---------------- group member adding ---------------- */
@@ -1605,7 +1655,7 @@
       id: 'm' + uid(),
       from: 'system',
       kind: 'system',
-      text: `群主 ${groupOwnerLabel(s)} 将 ${names} 拉进了群`,
+      text: `${groupActorName(s)} 将 ${names} 拉进了群`,
       time: nowTime()
     });
     s.time = '刚刚';
@@ -2056,6 +2106,21 @@
     }, interval);
   }
 
+  function applyReplayInterval(raw, source) {
+    const value = Number(raw);
+    if (!Number.isFinite(value) || value < 300 || value > 10000) return false;
+    state.replayInterval = Math.round(value);
+    try {
+      localStorage.setItem('altalk.replay.v2', String(state.replayInterval));
+    } catch (e) {
+      /* ignore */
+    }
+    document.querySelectorAll('#replayInterval, #replayIntervalSetting').forEach((el) => {
+      if (el !== source) el.value = String(state.replayInterval);
+    });
+    return true;
+  }
+
   function toggleReplay() {
     const s = activeSession();
     if (!s) return;
@@ -2064,15 +2129,8 @@
       return;
     }
     const input = $('#replayInterval');
-    const value = Number(input && input.value);
-    const interval = Number.isFinite(value) && value >= 300 && value <= 10000 ? Math.round(value) : state.replayInterval;
-    state.replayInterval = interval;
-    try {
-      localStorage.setItem('altalk.replay.v2', String(interval));
-    } catch (e) {
-      /* ignore */
-    }
-    startRecording(s, interval).catch((err) => {
+    applyReplayInterval(input ? input.value : state.replayInterval, input);
+    startRecording(s, state.replayInterval).catch((err) => {
       state.recording = null;
       state.replay = null;
       const cur = activeSession();
@@ -2280,17 +2338,28 @@
         return;
       }
       const people = membersOf(info);
+      const manage = groupCanManage(info);
       const rows = people
         .map((m) => {
           const role = groupRole(info, m.id);
+          const ownerBtn = `<button type="button" class="mini-btn" data-action="make-owner" data-id="${esc(m.id)}">${
+            role === 'owner' ? '取消名义群主' : '设为群主'
+          }</button>`;
+          const adminBtn =
+            role === 'owner'
+              ? ''
+              : `<button type="button" class="mini-btn" data-action="toggle-admin" data-id="${esc(m.id)}">${
+                  role === 'admin' ? '取消管理员' : '设为管理员'
+                }</button>`;
           return `<div class="member-row">
             ${avatarHTML(m, 'av-36')}
             <div class="member-copy"><b>${esc(m.name)}</b><small>${esc(m.tag)}</small></div>
             ${groupRoleBadge(info, m.id)}
-            ${groupCanManage(info) && role !== 'owner' ? `<div class="member-actions">
-              <button type="button" class="mini-btn" data-action="toggle-admin" data-id="${esc(m.id)}">${role === 'admin' ? '取消管理员' : '设为管理员'}</button>
-              <button type="button" class="mini-btn danger" data-action="kick-member" data-id="${esc(m.id)}">踢出群聊</button>
-            </div>` : ''}
+            ${
+              manage
+                ? `<div class="member-actions">${ownerBtn}${adminBtn}<button type="button" class="mini-btn danger" data-action="kick-member" data-id="${esc(m.id)}">踢出群聊</button></div>`
+                : ''
+            }
           </div>`;
         })
         .join('');
@@ -2307,16 +2376,20 @@
             <div class="modal-body member-body">
               <div class="member-row me-row">
                 <span class="avatar av-36 me-avatar"><span class="initial">${esc(profileInitial())}</span></span>
-                <div class="member-copy"><b>${esc(state.profileName)}</b><small>你 · 创作者</small></div>
-                ${groupRoleBadge(info, 'me')}
+                <div class="member-copy"><b>${esc(state.profileName)}</b><small>你 · 群主 · 踢人权限</small></div>
+                <span class="role-badge creator">群主</span>
               </div>
               ${rows}
-              <div class="member-note">${icon('i-info')}你是群聊创作者，可以添加或踢出成员、修改群名、设置管理员；所有操作会以群主的名义在对话里生成一条带时间的系统提示，不会发送给 AI。</div>
+              <div class="member-note">${icon('i-info')}群主默认是「${esc(
+                state.profileName
+              )}」，踢人、改名、设置管理员的权限都在你这里；角色只能做名义群主。添加成员不限制身份，系统提示会记在当前发言的角色名下。所有操作只生成带时间的群提示，不会发给 AI。</div>
             </div>
             <div class="group-info-actions">
-              <button type="button" class="rename-cancel group-add-open" data-action="group-add">${icon('i-plus')}添加成员</button>
               <button type="button" class="rename-cancel" data-action="rename-group">修改群名</button>
               <button type="button" class="rename-save" data-action="close-modal">完成</button>
+            </div>
+            <div class="group-add-strip">
+              <button type="button" class="group-add-open" data-action="group-add">${icon('i-plus')}添加成员<span>谁都可以加</span></button>
             </div>
           </div>
         </div>`;
@@ -2620,7 +2693,7 @@
           </div>
           <div class="modal-body about-body">
             <p>Altalk 是一个多作品角色聊天与剧情创作工具。先选角色，再写对话，最后导出成可以分享的图或视频。</p>
-            <p>当前版本是 <b>0.4 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
+            <p>当前版本是 <b>0.4.1 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
             <ul class="about-list">
               ${GAMES.map((g) => `<li style="--gc:${g.color}"><span class="swatch"></span>${esc(g.name)}<b>${esc(g.source)}</b></li>`).join('')}
             </ul>
@@ -2754,7 +2827,7 @@
       <div class="about-block">
         <p>立绘与角色数据来自公开资料站：Kivo / BlueArcbox（蔚蓝档案）、Enka Network（原神）、StarRailRes（星穹铁道）、Atlas Academy（FGO）、Aceship（明日方舟）、AniList / Kitsu（Vocaloid 与番剧）、SEGA 官方素材（PJSK）、mc-heads / Minotar（MC）。</p>
         <p>角色形象、名称与相关设定版权归各作品及权利方所有。Altalk 是非官方同人工具，仅供学习交流，禁止商业使用。</p>
-        <p>当前是 <b>0.4 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
+        <p>当前是 <b>0.4.1 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
       </div>
       <div class="pill-row">
         <span class="pill">Vanilla JS</span>
@@ -3728,6 +3801,9 @@
       case 'toggle-admin':
         toggleGroupAdmin(el.dataset.id);
         break;
+      case 'make-owner':
+        setGroupOwner(el.dataset.id);
+        break;
       case 'kick-member':
         kickGroupMember(el.dataset.id);
         break;
@@ -3944,16 +4020,14 @@
     document.addEventListener('click', onClick);
     document.addEventListener('keydown', onKeydown);
     document.addEventListener('input', (e) => {
-      if (!e.target || e.target.id !== 'replayInterval') return;
-      const n = Number(e.target.value);
-      if (Number.isFinite(n) && n >= 300 && n <= 10000) {
-        state.replayInterval = Math.round(n);
-        try {
-          localStorage.setItem('altalk.replay.v2', String(state.replayInterval));
-        } catch (err) {
-          /* ignore */
-        }
-      }
+      const t = e.target;
+      if (!t || (t.id !== 'replayInterval' && t.id !== 'replayIntervalSetting')) return;
+      applyReplayInterval(t.value, t);
+    });
+    document.addEventListener('change', (e) => {
+      const t = e.target;
+      if (!t || (t.id !== 'replayInterval' && t.id !== 'replayIntervalSetting')) return;
+      if (!applyReplayInterval(t.value, t)) t.value = String(state.replayInterval);
     });
     document.addEventListener('click', onAuthClick);
     document.addEventListener('pointerdown', onDocPointerDown, true);
