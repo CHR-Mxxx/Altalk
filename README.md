@@ -1,0 +1,187 @@
+# Altalk · 多游戏角色聊天与剧情创作工具
+
+> 把不同作品里的角色放进同一个聊天壳里。群聊手动写台词，私聊让 DeepSeek / Agnes 等模型用角色口吻回复。   
+> 当前是 **0.4 预览版**：CHRS OAuth 登录 + 9 个圈子 / 669 位角色 + 群聊 + AI 私聊 + 对话视频录制 + 本地 OpenAI 兼容代理。
+
+![群聊与左上角导航](docs/screenshots/nav-groups.png)
+
+![新建群聊](docs/screenshots/group-create.png)
+
+![669 位角色与 9 个圈子](docs/screenshots/roster-contacts.png)
+
+![MCYT 与模组生物/人](docs/screenshots/roster-mc.png)
+
+![Verity 私聊](docs/screenshots/mcyt-modded.png)
+
+![移动端联系人](docs/screenshots/mobile-roster.png)
+
+![CHRS 登录](docs/screenshots/auth-chrs.png)
+
+## 本地启动
+
+Altalk 本身是静态页面，但完整体验需要 **MySQL + CHRS 后端 + CHRS 前端 + AI 代理 + Altalk 静态服务**。AI 代理只影响私聊；不开它，群聊和手动聊天仍然可用。
+
+### 0. MySQL
+
+使用本机 MySQL 80，端口 `3306`，数据库 `chrswebsite`。CHRS 后端需要它。
+
+### 1. CHRS 后端（Laravel）
+
+```powershell
+cd C:\chrs-new-website\backend
+php artisan serve --host=127.0.0.1 --port=5050
+```
+
+### 2. CHRS 前端（Vue）
+
+```powershell
+cd C:\chrs-new-website\frontend
+npm run dev
+```
+
+Vite 配置固定为 `http://127.0.0.1:5173`。
+
+### 3. AI 代理（可选，但私聊需要）
+
+```powershell
+node altalk/server/server.js
+```
+
+默认监听 `http://127.0.0.1:5190`。把 DeepSeek / Agnes / OpenAI 兼容接口的 Key 填进 `altalk/server/config.json` 的 `apiKey`，或者使用 `DEEPSEEK_API_KEY` 环境变量。前端「我 → AI 接口」里也可以临时填 URL、Key 和模型。
+
+同一个代理也负责保存录像：`POST /api/record` 会把前端生成的 `.webm` 写到桌面 `Altalk 录制` 文件夹；`GET /api/health` 会返回 `recordDir`。因此**录制视频时 5190 必须启动**。
+
+### 4. Altalk 静态页面
+
+```powershell
+python -m http.server 5180 --bind 127.0.0.1 --directory altalk
+```
+
+打开 **http://127.0.0.1:5180/**。
+
+### 测试账号
+
+- CHRS：`player@altalk.local`
+- 密码：`Altalk123!`
+
+## 登录方式
+
+- 只保留 **CHRS 账号登录**，通过本地 CHRS 实现 OAuth 2.0 Authorization Code + PKCE。
+- 首次授权后 Altalk 只读取昵称、头像和邮箱，不接触密码。
+- access token 1 小时；refresh token 30 天，刷新时轮换；退出登录会调用 revoke。
+- OAuth 细节见 [docs/chrs-oauth.md](docs/chrs-oauth.md)。
+
+## 功能
+
+### 群聊（无 AI）
+
+- 左侧「群聊」Tab：群列表 + 右侧群对话。
+- 群主是角色身份，创作者是当前登录用户；可以设置管理员、移除成员、修改群名。
+- 群主/管理员操作会生成一条系统提示，不会调用 AI。
+- 每条消息可以单独修改文字或删除；删除前有红色二次确认。
+- 回复选项、羁绊剧情卡片也可以单独删除。
+- 聊天头部「录制」会把对话逐条渲染成 **WebM 视频**，默认每条 `3000ms`，可输入 `300–10000`；停止后保存到桌面的 `Altalk 录制` 文件夹。
+- 录制是 1080×1350 的纯画面视频（无人声音轨）；需要本地 AI 代理 `5190` 负责落盘，代理未启动时会退回浏览器下载。
+
+![录制中的群聊](docs/screenshots/recording.png)
+
+### 联系人 / AI 私聊
+
+- 左侧「联系人」Tab：作品分组 → 角色列表，点角色进入右侧 AI 私聊。
+- 角色第一次点开时才创建会话，不会预生成 669 个空对话。
+- **253 位**角色已接入 AI；新增的 **416 位**冷门/待补角色统一标「敬请期待」，点开只提示、不创建 AI 会话。群聊仍可手动选择这些角色发言。
+- AI 回复保存在本机，群聊永远不会调用 AI。
+- 支持角色口吻 system prompt、流式前的 typing 状态、失败提示和接口配置。
+
+![敬请期待角色](docs/screenshots/coming-soon.png)
+
+### 数据
+
+9 个圈子 / 669 位角色（253 位可 AI，416 位标「敬请期待」）：
+
+| 分区 | 可 AI / 总数 | 来源 |
+|---|---:|---|
+| 蔚蓝档案 | 21 / 152 | SchaleDB |
+| 原神 | 51 / 104 | Enka Network |
+| 崩坏：星穹铁道 | 38 / 68 | StarRailRes |
+| Fate/Grand Order | 26 / 79 | Atlas Academy |
+| 明日方舟 | 13 / 79 | Aceship |
+| Vocaloid | 15 / 26 | AniList / Kitsu / MinecraftSkins |
+| Minecraft YouTuber | 24 / 24 | mc-heads / Verity 皮肤 |
+| 模组生物/人 | 12 / 12 | 都市传说、突变生物、Verity 变体 |
+| Project SEKAI | 20 / 20 | 官方立绘 |
+| 热门番剧 | 33 / 105 | AniList / Kitsu |
+
+Minecraft 分类共 36 位：24 位 YouTuber + 12 位模组生物/人。Verity 变体包括 **Verity、Falsity、Lovity、Zoria**。
+新增的 416 位里，非 BA 角色用首字 + 游戏色占位；BA 已换成 SchaleDB 的真实立绘。
+
+### 蔚蓝档案 · SchaleDB
+
+- 数据源为 **SchaleDB**（`lonqie/SchaleDB` 的 `data/cn/students.json`），立绘取 `schaledb.com/images/student/collection/{Id}.webp`。
+- 284 个学生条目按 `PathName` 基础名合并成 **152 位基础角色 / 105 组换皮**；同一角色的不同换皮只占一个联系人。
+- 群聊里把鼠标停在一个有换皮的角色头像上 **650ms**，会弹出「默认 / 泳装 / 临战」等换皮选项；选择后会记住，并在头像角上标出当前换皮。
+- 换皮表在 `assets/js/ba-schale.js`（由 `scripts/build-ba-schale.js` 生成）；21 位原有角色保留 AI，其余 BA 角色标「敬请期待」。
+- 重新生成：`node scripts/build-ba-schale.js`（会下载缺失立绘并重建 JS）。
+
+![群聊头像换皮](docs/screenshots/ba-skins.png)
+
+### 素材来源
+
+不是单一数据库，按作品分别取公开资源：
+
+- 蔚蓝档案：SchaleDB（学生数据 + collection 立绘）。
+- 原神：Enka Network 的角色图标。
+- 崩坏：星穹铁道：`Mar-7th/StarRailRes`。
+- Fate/Grand Order：Atlas Academy API。
+- 明日方舟：Aceship / Arknight-Images。
+- Vocaloid：AniList / Kitsu / MinecraftSkins。
+- Minecraft：mc-heads、原始皮肤站；Verity 变体为本地 SVG/皮肤。
+- Project SEKAI：官方角色立绘。
+- 热门番剧：AniList / Kitsu。
+
+非 BA 角色仍有部分按名字匹配，头像可能不准；BA 已统一使用 SchaleDB 的 Id，不再依赖名字匹配。其他作品想换库时，给出来源和角色 ID 规则即可逐批重建。
+
+## 目录
+
+```text
+altalk/
+  index.html
+  assets/
+    css/app.css
+    js/data.js       # 基础 5 个游戏 + 群预设
+    js/ba-schale.js  # SchaleDB 蔚蓝档案角色 / 换皮表
+    js/roster.js     # Vocaloid / MCYT / PJSK / 番剧扩展
+    js/mcyt.js       # MCYT 与模组角色补充
+    js/roster-more.js # 285 位补全角色（AI 待接入）
+    fonts/Blueaka.woff2
+    img/avatars/     # BA 283 张 SchaleDB 立绘 + 其他圈子已有立绘；其余用首字占位
+  scripts/
+    build-ba-schale.js  # SchaleDB 导入 / 换皮合并 / 立绘下载
+    students.cn.json    # SchaleDB 数据缓存
+  server/
+    server.js        # 本地 OpenAI 兼容代理 + 录像落盘
+    config.json
+  docs/
+    chrs-oauth.md
+    ai-chat.md
+    screenshots/
+```
+
+## 加角色
+
+在 `assets/js/roster.js`、`roster-more.js` 或 `mcyt.js` 里追加：
+
+```js
+{ id: 'xx:character', game: 'xx', name: '角色名', tag: '作品 · 阵营', img: 'assets/img/avatars/xx_character.png' }
+{ id: 'xx:coming', game: 'xx', name: '角色名', tag: '作品 · 阵营', img: '', ai: false }
+```
+
+`ai: false` 会显示「敬请期待」，点开只提示、不创建 AI 会话；`img: ''` 会自动用名字首字 + 游戏色占位。新圈子仍在 `data.js` 的 `GAMES` 里加 `{ id, name, short, color, soft, header, source }`。
+
+## 素材与声明
+
+角色形象、名称与相关设定版权归各作品及权利方所有。Altalk 是非官方同人工具，仅供学习、交流与个人创作，禁止商业使用。
+
+立绘/头像来自公开资料站：Kivio / BlueArcbox、Enka Network、StarRailRes、Atlas Academy、Aceship、AniList、Kitsu、MinecraftSkins、mc-heads、Minotar、ForgePixel、MSkins、Novaskin。部分冷门/无公开头像的角色使用本地像素占位图。
+
+Blueaka 字体来自 Blue Archive 相关公开资源，仅用于同人界面。

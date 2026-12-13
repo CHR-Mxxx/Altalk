@@ -1,0 +1,3805 @@
+/* ============================================================
+   Altalk · preview app
+   纯原生 JS，无构建步骤。
+   ============================================================ */
+(function () {
+  'use strict';
+
+  const STORAGE_KEY = 'altalk.preview.v1';
+  const AUTH_KEY = 'altalk.auth.v1';
+  const ACCOUNTS_KEY = 'altalk.accounts.v1';
+  const CHRS_URL = 'https://chrs.kai-dian.com/login';
+  const DEMO_CODE = '123456';
+  // Local CHRS integration. Override before this script if the ports change.
+  const CHRS_FRONT = window.ALTALK_CHRS_FRONT || 'http://127.0.0.1:5173';
+  const CHRS_API = window.ALTALK_CHRS_API || 'http://127.0.0.1:5050/api';
+  const CHRS_CLIENT_ID = 'altalk';
+  const OAUTH_STATE_KEY = 'altalk.oauth.state';
+  const OAUTH_VERIFIER_KEY = 'altalk.oauth.verifier';
+  const redirectUri = () => window.location.origin + window.location.pathname;
+
+  // SchaleDB is the source of truth for Blue Archive. Drop the old hand-written
+  // BA rows (including roster-more's placeholders) and merge the generated set.
+  if (Array.isArray(window.BA_CHARACTERS) && window.BA_CHARACTERS.length) {
+    const nonBa = CHARACTERS.filter((c) => c.game !== 'ba');
+    CHARACTERS.length = 0;
+    CHARACTERS.push(...nonBa, ...window.BA_CHARACTERS);
+  }
+
+  const GAME_MAP = Object.fromEntries(GAMES.map((g) => [g.id, g]));
+  const CHAR_MAP = Object.fromEntries(CHARACTERS.map((c) => [c.id, c]));
+  const TABS = [
+    { id: 'private', icon: 'i-chat', label: '群聊' },
+    { id: 'discover', icon: 'i-users', label: '联系人' },
+    { id: 'me', icon: 'i-user', label: '我' }
+  ];
+
+  const AI_CONFIG_KEY = 'altalk.ai.v1';
+  const AI_DEFAULT_ENDPOINT = 'http://127.0.0.1:5190/api/chat';
+  const AI_DEFAULT_BASE = 'https://api.deepseek.com';
+  const AI_DEFAULT_MODEL = 'deepseek-chat';
+  const AI_PRESETS = {
+    deepseek: { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' },
+    agnes: { label: 'Agnes', baseUrl: 'https://apihub.agnes-ai.com/v1', model: 'agnes-2.5-flash' },
+    openai: { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' }
+  };
+
+  // 旧版“聊天”里的一对一会话，现在变成群聊。成员和群名写在这里。
+  const GROUP_META = {
+    'gi:hutao': { title: '往生堂今天也很忙', members: ['gi:hutao', 'gi:zhongli'] },
+    'ba:hoshino': { title: '阿拜多斯对策委员会', members: ['ba:hoshino', 'ba:shiroko', 'ba:serika'] },
+    'hsr:march7': { title: '星穹列车值班群', members: ['hsr:march7', 'hsr:danheng', 'hsr:himeko'] },
+    'ak:amiya': { title: '罗德岛调度', members: ['ak:amiya', 'ak:kaltsit', 'ak:chen'] },
+    'fgo:mash': { title: '迦勒底休息室', members: ['fgo:mash', 'fgo:artoria', 'fgo:jeanne'] },
+    'gi:furina': { title: '枫丹茶会', members: ['gi:furina', 'gi:neuvillette', 'gi:navia'] },
+    'ba:hina': { title: '格黑娜风纪群', members: ['ba:hina', 'ba:aru', 'ba:mutsuki'] },
+    'hsr:kafka': { title: '星核猎手', members: ['hsr:kafka', 'hsr:silverwolf', 'hsr:blade'] },
+    'fgo:artoria': { title: '圆桌饭桌', members: ['fgo:artoria', 'fgo:gilgamesh', 'fgo:musashi'] },
+    'ak:ling': { title: '岁岁平安', members: ['ak:ling', 'ak:nian', 'ak:surtr'] }
+  };
+
+  function defaultAiConfig() {
+    return { endpoint: AI_DEFAULT_ENDPOINT, key: '', baseUrl: AI_DEFAULT_BASE, model: AI_DEFAULT_MODEL };
+  }
+
+  function loadAiConfig() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(AI_CONFIG_KEY) || 'null');
+      if (!raw || typeof raw !== 'object') return defaultAiConfig();
+      return {
+        endpoint: String(raw.endpoint || AI_DEFAULT_ENDPOINT).trim() || AI_DEFAULT_ENDPOINT,
+        key: String(raw.key || ''),
+        baseUrl: String(raw.baseUrl || AI_DEFAULT_BASE).trim() || AI_DEFAULT_BASE,
+        model: String(raw.model || AI_DEFAULT_MODEL).trim() || AI_DEFAULT_MODEL
+      };
+    } catch (e) {
+      return defaultAiConfig();
+    }
+  }
+
+  function normalizeSession(s) {
+    if (!s || typeof s !== 'object') return null;
+    const meta = GROUP_META[s.char] || {};
+    const kind = s.kind === 'private' ? 'private' : 'group';
+    const members = (Array.isArray(s.members) && s.members.length ? s.members : meta.members || [s.char]).filter((id) => CHAR_MAP[id]);
+    if (!members.length) return null;
+    const session = {
+      ...s,
+      kind,
+      char: CHAR_MAP[s.char] ? s.char : members[0],
+      members,
+      title: String(s.title || (kind === 'group' ? meta.title || CHAR_MAP[members[0]].name + '的群聊' : CHAR_MAP[members[0]].name)),
+      messages: Array.isArray(s.messages) ? s.messages.map((m) => ({ ...m, from: m.from === 'them' ? members[0] : m.from })) : []
+    };
+    if (kind === 'private') {
+      session.members = [session.char];
+      session.owner = 'me';
+      session.admins = [];
+      session.title = CHAR_MAP[session.char] ? CHAR_MAP[session.char].name : session.title;
+    } else {
+      session.owner = CHAR_MAP[session.owner] && members.includes(session.owner) ? session.owner : members[0];
+      session.admins = (Array.isArray(session.admins) ? session.admins : []).filter(
+        (id) => id !== session.owner && CHAR_MAP[id] && members.includes(id)
+      );
+    }
+    return session;
+  }
+
+  const seed = () => JSON.parse(JSON.stringify(CHAT_SEED)).map(normalizeSession).filter(Boolean);
+
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+
+  const esc = (v) =>
+    String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const uid = () => Math.random().toString(36).slice(2, 9);
+  const pad = (n) => String(n).padStart(2, '0');
+  const nowTime = () => {
+    const d = new Date();
+    return pad(d.getHours()) + ':' + pad(d.getMinutes());
+  };
+
+  const state = {
+    tab: 'private',
+    filter: 'all',
+    query: '',
+    activeId: null,
+    sessions: [],
+    modal: null,
+    pickerGame: 'all',
+    pickerQuery: '',
+    menu: null,
+    drafts: {},
+    mobileChat: false,
+    themeFollow: true,
+    showGameTag: true,
+    speaker: 'me',
+    profileName: '我',
+    authUser: null,
+    nameOverride: null,
+    renameSync: true,
+    renameSaving: false,
+    renameError: '',
+    ai: defaultAiConfig(),
+    aiBusy: null,
+    groupSelected: [],
+    groupGame: 'all',
+    groupQuery: '',
+    groupName: '',
+    groupError: '',
+    privateSection: 'groups',
+    skins: {},
+    seedVersion: 0,
+    replay: null,
+    recording: null,
+    replayInterval: 3000,
+    editMsgId: null,
+    deleteMsgId: null,
+    editMsgText: '',
+    editMsgError: '',
+    groupRenameValue: '',
+    groupRenameError: '',
+    infoId: null
+  };
+
+  let toastTimer = null;
+
+  let refreshTimer = null;
+
+  const authState = {
+    mode: 'login',
+    email: '',
+    name: '',
+    error: '',
+    loading: false,
+    codeSent: false,
+    countdown: 0,
+    chrsModal: false
+  };
+  let authCodeTimer = null;
+
+  /* ---------------- persistence ---------------- */
+  function save() {
+    try {
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          sessions: state.sessions,
+          activeId: state.activeId,
+          tab: state.tab,
+          filter: state.filter,
+          themeFollow: state.themeFollow,
+          showGameTag: state.showGameTag,
+          profileName: state.profileName,
+          nameOverride: state.nameOverride,
+          skins: state.skins,
+          seedVersion: state.seedVersion
+        })
+      );
+    } catch (e) {
+      /* ignore quota errors in preview */
+    }
+  }
+
+  function load() {
+    let data = null;
+    try {
+      data = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+    } catch (e) {
+      data = null;
+    }
+    if (data && Array.isArray(data.sessions) && data.sessions.length) {
+      state.sessions = data.sessions.map(normalizeSession).filter(Boolean);
+      state.activeId = data.activeId || null;
+      state.tab = TABS.some((t) => t.id === data.tab) ? data.tab : 'private';
+      state.filter = data.filter || 'all';
+      state.themeFollow = data.themeFollow !== false;
+      state.showGameTag = data.showGameTag !== false;
+      state.profileName = String(data.profileName || '').trim() || '我';
+      state.skins = data.skins && typeof data.skins === 'object' && !Array.isArray(data.skins) ? data.skins : {};
+      const override = data.nameOverride;
+      if (override && typeof override.name === 'string' && override.name.trim()) {
+        state.nameOverride = { uuid: String(override.uuid || ''), name: override.name.trim().slice(0, 12) };
+      }
+      const oldSeedVersion = Number(data.seedVersion || 0);
+      const currentSeedVersion = Number(typeof SEED_VERSION === 'number' ? SEED_VERSION : 1);
+      if (oldSeedVersion !== currentSeedVersion) {
+        const fresh = seed();
+        const customGroups = state.sessions.filter((s) => s.kind === 'group' && /^g-/.test(s.id));
+        const privateChats = state.sessions.filter((s) => s.kind === 'private');
+        state.sessions = [...fresh, ...customGroups, ...privateChats];
+        state.seedVersion = currentSeedVersion;
+      } else {
+        state.seedVersion = oldSeedVersion;
+      }
+    } else {
+      state.sessions = seed();
+      state.seedVersion = Number(typeof SEED_VERSION === 'number' ? SEED_VERSION : 1);
+    }
+    if (!state.sessions.some((s) => s.id === state.activeId)) {
+      state.activeId = state.sessions[0] ? state.sessions[0].id : null;
+    }
+    state.ai = loadAiConfig();
+    const savedReplay = Number(localStorage.getItem('altalk.replay.v2'));
+    if (savedReplay >= 300 && savedReplay <= 10000) state.replayInterval = savedReplay;
+  }
+
+  /* ---------------- model helpers ---------------- */
+  const activeSession = () => state.sessions.find((s) => s.id === state.activeId) || null;
+  const isGroup = (s) => !!s && s.kind !== 'private';
+  const sessionOfChar = (charId) => state.sessions.find((s) => s.kind === 'private' && s.char === charId) || null;
+  const membersOf = (s) => {
+    if (!s) return [];
+    const ids = isGroup(s) ? (Array.isArray(s.members) && s.members.length ? s.members : [s.char]) : [s.char];
+    return ids.map((id) => CHAR_MAP[id]).filter(Boolean);
+  };
+  const charOf = (s) => (s ? CHAR_MAP[s.char] || membersOf(s)[0] || null : null);
+  const gameOf = (c) => (c ? GAME_MAP[c.game] || GAMES[0] : GAMES[0]);
+  const totalUnread = () => state.sessions.reduce((n, s) => n + (s.unread || 0), 0);
+  const isSpecialSpeaker = (sp) => sp === 'story' || sp === 'choice' || sp === 'system';
+  const profileInitial = () => String(state.profileName || '').trim().slice(0, 1) || '我';
+  const groupSessions = () => state.sessions.filter((s) => isGroup(s));
+  const privateSessions = () => state.sessions.filter((s) => !isGroup(s));
+  const senderOf = (m, s) => (m.from === 'me' ? null : CHAR_MAP[m.from] || charOf(s));
+  const speakerChar = (s) => {
+    const sp = String(state.speaker || 'me');
+    if (sp.indexOf('char:') === 0) return CHAR_MAP[sp.slice(5)] || charOf(s);
+    return charOf(s);
+  };
+  const groupMemberText = (s) => membersOf(s).map((c) => c.name).join('、');
+  const groupPeopleCount = (s) => (s && isGroup(s) ? membersOf(s).length + 1 : 0);
+  const groupRole = (s, id) =>
+    !s ? 'member' : id === 'me' ? 'creator' : s.owner === id ? 'owner' : s.admins.includes(id) ? 'admin' : 'member';
+  const groupRoleLabel = (s, id) => ({ owner: '群主', admin: '管理员', member: '成员', creator: '创作者' }[groupRole(s, id)]);
+  const groupRoleBadge = (s, id) => `<span class="role-badge ${groupRole(s, id)}">${groupRoleLabel(s, id)}</span>`;
+  const groupOwnerLabel = (s) => (s && s.owner === 'me' ? '我' : s && CHAR_MAP[s.owner] ? CHAR_MAP[s.owner].name : '我');
+  const groupAdminsText = (s) => (s && s.admins.length ? s.admins.map((id) => CHAR_MAP[id] && CHAR_MAP[id].name).filter(Boolean).join('、') : '暂无');
+  const groupRoleSummary = (s) =>
+    `群主 ${groupOwnerLabel(s)}${s && s.admins.length ? ` · 管理员 ${groupAdminsText(s)}` : ''}`;
+  const groupCanManage = (s) => !!s && isGroup(s);
+
+  function insertSession(s) {
+    const idx = state.sessions.findIndex((x) => !x.pinned);
+    if (idx === -1) state.sessions.push(s);
+    else state.sessions.splice(idx, 0, s);
+  }
+
+  function previewText(s) {
+    const last = s.messages[s.messages.length - 1];
+    if (!last) return '开始新的对话';
+    if (last.kind === 'sticker') return '[贴图] ' + last.text;
+    if (last.kind === 'image') return '[图片]';
+    if (last.kind === 'story') return '[羁绊剧情] ' + last.title;
+    if (last.kind === 'choice') return '[回复选项]';
+    if (last.kind === 'system') return last.text;
+    return last.text || '';
+  }
+
+  /* ---------------- fragments ---------------- */
+  function skinSets(c) {
+    const sets = (window.BA_SKIN_SETS && window.BA_SKIN_SETS[c.id]) || [];
+    return Array.isArray(sets) ? sets : [];
+  }
+
+  function skinFor(c) {
+    const sets = skinSets(c);
+    if (!sets.length) return { id: 'default', name: '默认', img: c.img || '' };
+    return sets.find((s) => s.id === state.skins[c.id]) || sets[0];
+  }
+
+  function avatarHTML(c, cls, opts) {
+    const g = gameOf(c);
+    const o = opts || {};
+    const currentSkin = skinFor(c);
+    const img = (currentSkin && currentSkin.img) || c.img || '';
+    const hasSkin = skinSets(c).length > 1;
+    return `<span class="avatar ${cls || ''} ${g.id === 'pjsk' ? 'crop-top' : ''}" style="--gc:${g.color};--gc-soft:${g.soft};--gc-header:${g.header}" data-char="${esc(c.id)}" data-skin="${esc(currentSkin.id)}"${hasSkin ? ' data-has-skin="1"' : ''} title="${esc(c.name + (currentSkin.id !== 'default' ? ' · ' + currentSkin.name : ''))}">
+      <span class="initial">${esc(c.name.slice(0, 1))}</span>
+      ${img ? `<img src="${img}" alt="${esc(c.name)}" loading="lazy" draggable="false">` : ''}
+      ${currentSkin.id !== 'default' ? `<span class="skin-mark">${esc(currentSkin.name.slice(0, 2))}</span>` : ''}
+      ${o.dot ? `<span class="gdot" style="--gc:${g.color}"></span>` : ''}
+      ${o.presence ? '<span class="presence"></span>' : ''}
+    </span>`;
+  }
+
+  function gameLabel(g) {
+    if (g.id === 'ba') return '蔚蓝';
+    if (g.id === 'hsr') return '星铁';
+    if (g.id === 'fgo') return 'FGO';
+    if (g.id === 'ak') return '方舟';
+    if (g.id === 'mc') return 'MC';
+    if (g.id === 'pjsk') return 'PJSK';
+    if (g.id === 'anime') return '番剧';
+    if (g.id === 'vocaloid') return 'Vocaloid';
+    return g.name;
+  }
+
+  function icon(id, cls) {
+    return `<svg class="icon ${cls || ''}"><use href="#${id}"/></svg>`;
+  }
+
+  /* ---------------- rail / tabbar ---------------- */
+  function renderRail() {
+    const unread = totalUnread();
+    $('#rail').innerHTML = `
+      <button class="rail-me" data-action="tab" data-tab="me" title="${esc(state.profileName)}" aria-label="我的">${esc(profileInitial())}</button>
+      <div class="rail-sep"></div>
+      <div class="rail-nav">
+        ${TABS.map(
+          (t) => `<button class="rail-btn ${state.tab === t.id ? 'active' : ''}" data-action="tab" data-tab="${t.id}" title="${t.label}" aria-label="${t.label}">
+            ${icon(t.icon)}
+            ${t.id === 'private' && unread ? `<span class="badge">${unread > 99 ? '99+' : unread}</span>` : ''}
+          </button>`
+        ).join('')}
+      </div>
+      <div class="rail-bottom">
+        <button class="rail-btn" data-action="about" title="关于" aria-label="关于">${icon('i-settings')}</button>
+      </div>`;
+  }
+
+  function renderTabbar() {
+    const unread = totalUnread();
+    $('#tabbar').innerHTML = `<div class="tabbar-inner">${TABS.map(
+      (t) => `<button class="tab-item ${state.tab === t.id ? 'active' : ''}" data-action="tab" data-tab="${t.id}">
+        ${icon(t.icon)}
+        <span>${t.label}</span>
+        ${t.id === 'private' && unread ? `<span class="badge">${unread > 99 ? '99+' : unread}</span>` : ''}
+      </button>`
+    ).join('')}</div>`;
+  }
+
+  /* ---------------- list pane ---------------- */
+  function chipsHTML() {
+    const all = `<button class="chip ${state.filter === 'all' ? 'active' : ''}" data-action="filter" data-game="all" style="--gc:#b9bfc9"><span class="dot"></span>全部</button>`;
+    return (
+      all +
+      GAMES.map(
+        (g) =>
+          `<button class="chip ${state.filter === g.id ? 'active' : ''}" data-action="filter" data-game="${g.id}" style="--gc:${g.color}"><span class="dot"></span>${esc(gameLabel(g))}</button>`
+      ).join('')
+    );
+  }
+
+  function renderListPane() {
+    const pane = $('#listPane');
+    if (state.tab === 'private') {
+      pane.innerHTML = `
+        <div class="pane-head">
+          <div class="pane-title-row">
+            <h1 class="pane-title">群聊<span class="pane-count">${groupSessions().length} 个群</span></h1>
+            <div class="pane-actions">
+              <button class="icon-btn" data-action="new-chat" aria-label="新建群聊" title="新建群聊">${icon('i-plus')}</button>
+            </div>
+          </div>
+          <label class="search">
+            ${icon('i-search')}
+            <input id="searchInput" type="text" placeholder="搜索群聊或消息" autocomplete="off" spellcheck="false">
+            <kbd class="kbd">Ctrl K</kbd>
+          </label>
+          <div class="chips">${chipsHTML()}</div>
+        </div>
+        <div class="pane-scroll" id="paneScroll"></div>`;
+    } else if (state.tab === 'discover') {
+      pane.innerHTML = `
+        <div class="pane-head">
+          <div class="pane-title-row">
+            <h1 class="pane-title">联系人<span class="pane-count">${CHARACTERS.length} 位角色</span></h1>
+          </div>
+          <label class="search">
+            ${icon('i-search')}
+            <input id="searchInput" type="text" placeholder="搜索角色、阵营或作品" autocomplete="off" spellcheck="false">
+            <kbd class="kbd">Ctrl K</kbd>
+          </label>
+          <div class="chips">${chipsHTML()}</div>
+        </div>
+        <div class="pane-scroll" id="paneScroll"></div>`;
+    } else {
+      pane.innerHTML = `
+        <div class="pane-head">
+          <div class="pane-title-row"><h1 class="pane-title">我</h1></div>
+        </div>
+        <div class="pane-scroll" id="paneScroll"></div>`;
+    }
+
+    bindSearch();
+    renderListContent();
+  }
+
+  function bindSearch() {
+    const input = $('#searchInput');
+    if (!input) return;
+    input.value = state.query;
+    input.addEventListener('input', () => {
+      state.query = input.value;
+      renderListContent();
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        state.query = '';
+        input.value = '';
+        renderListContent();
+        input.blur();
+      }
+    });
+  }
+
+  function groupAvatarHTML(s, cls) {
+    const members = membersOf(s).slice(0, 2);
+    return `<span class="group-av ${cls || ''}">${members
+      .map((c, i) => `<span class="group-face g${i}" style="--gc:${gameOf(c).color};--gc-soft:${gameOf(c).soft};--gc-header:${gameOf(c).header}">${avatarHTML(c, 'av-32')}</span>`)
+      .join('')}</span>`;
+  }
+
+  function renderListContent() {
+    const scroller = $('#paneScroll');
+    if (!scroller) return;
+
+    if (state.tab === 'private') {
+      const q = state.query.trim().toLowerCase();
+      const groups = groupSessions().filter((s) => {
+        if (state.filter !== 'all' && !membersOf(s).some((c) => c.game === state.filter)) return false;
+        if (!q) return true;
+        return [s.title, s.preview, ...membersOf(s).map((c) => c.name), ...membersOf(s).flatMap((c) => [c.tag, gameOf(c).name])].some((v) =>
+          String(v || '').toLowerCase().includes(q)
+        );
+      });
+
+      if (!groups.length) {
+        scroller.innerHTML = emptyListHTML('没有找到群聊', q ? '换个关键词，或者去联系人里搜一搜。' : '还没有群聊，点右上角新建一个群聊。');
+        return;
+      }
+
+      let html = `<div class="group-label"><span class="gdot-mini" style="--gc:#8E7CF0"></span>群聊 · 无 AI<span class="count">${groups.length}</span></div>`;
+      html += groups
+        .map((s) => {
+          const c = charOf(s);
+          const g = gameOf(c);
+          const last = s.messages[s.messages.length - 1];
+          const sender = last ? senderOf(last, s) : null;
+          const prefix = sender ? sender.name + '：' : '';
+          const badge = s.unread && s.id !== state.activeId ? `<span class="badge">${s.unread > 99 ? '99+' : s.unread}</span>` : '';
+          return `<button class="chat-row group-row ${s.id === state.activeId ? 'active' : ''}" data-action="open-chat" data-id="${s.id}" style="--gc:${g.color}">
+            ${groupAvatarHTML(s)}
+            <span class="row-main">
+              <span class="row-top">
+                <span class="row-name">${esc(s.title)}</span>
+                <span class="row-time">${esc(s.time || '')}</span>
+              </span>
+              <span class="row-bot">
+                <span class="row-preview">${esc(prefix + (s.preview || previewText(s)))}</span>
+                ${badge}
+              </span>
+            </span>
+          </button>`;
+        })
+        .join('');
+      html += `<div class="contact-sub">共 ${groups.length} 个群聊，群聊里没有 AI，所有台词都手动选择身份发送。</div>`;
+      scroller.innerHTML = html;
+      return;
+    }
+
+    if (state.tab === 'discover') {
+      const q = state.query.trim().toLowerCase();
+      let html = '';
+      GAMES.forEach((g) => {
+        if (state.filter !== 'all' && state.filter !== g.id) return;
+        const list = CHARACTERS.filter((c) => {
+          if (c.game !== g.id) return false;
+          if (!q) return true;
+          return [c.name, c.tag, g.name, g.en, c.section].some((v) => String(v || '').toLowerCase().includes(q));
+        });
+        if (!list.length) return;
+        const sections = new Map();
+        list.forEach((c) => {
+          const label = c.section || g.name;
+          if (!sections.has(label)) sections.set(label, []);
+          sections.get(label).push(c);
+        });
+        sections.forEach((items, label) => {
+          html += `<div class="group-label" style="--gc:${g.color}"><span class="gdot-mini"></span>${esc(label)}<span class="count">${items.length}</span></div>`;
+          html += items
+            .map((c) => {
+              const existing = sessionOfChar(c.id);
+              const badge = existing && existing.unread ? `<span class="badge">${existing.unread > 99 ? '99+' : existing.unread}</span>` : '';
+              const isAi = c.ai !== false;
+              const tag = isAi ? '<span class="ai-tag">AI</span>' : '<span class="ai-tag soon">敬请期待</span>';
+              return `<button class="contact-row ${isAi ? '' : 'is-soon'}" data-action="open-char" data-char="${c.id}">
+                ${avatarHTML(c, 'sq av-40')}
+                <span class="contact-main">
+                  <span class="contact-name">${esc(c.name)}${tag}</span>
+                  <span class="contact-tag">${esc(c.tag)}</span>
+                </span>
+                ${badge}
+                <span class="add-mini" aria-hidden="true">${icon(isAi ? 'i-plus' : 'i-lock')}</span>
+              </button>`;
+            })
+            .join('');
+        });
+      });
+
+      if (!html) {
+        scroller.innerHTML = emptyListHTML('没有找到联系人', '换个关键词，或切换游戏筛选。');
+        return;
+      }
+      const aiCount = CHARACTERS.filter((c) => c.ai !== false).length;
+      html += `<div class="contact-sub">${aiCount} 位角色可以 AI 私聊，其余 ${CHARACTERS.length - aiCount} 位敬请期待。群聊里没有 AI，所有台词都手动选择身份发送。</div>`;
+      scroller.innerHTML = html;
+      return;
+    }
+    // me
+    const auth = state.authUser || getAuth();
+    const accountLabel = !auth ? '未登录' : auth.email || 'CHRS 账号';
+    const providerBadge = auth ? '<span class="provider-badge">CHRS</span>' : '';
+    const localBadge = state.nameOverride ? '<span class="provider-badge ghost">仅本地</span>' : '';
+    scroller.innerHTML = `
+      <button class="me-card" data-action="rename" title="点击修改名字">
+        <span class="avatar av-52" style="--gc-soft:#FFE7EF;--gc-header:#A06A86">
+          <span class="initial">${esc(profileInitial())}</span>
+        </span>
+        <span class="contact-main">
+          <span class="me-name">${esc(state.profileName)}${providerBadge}${localBadge}</span>
+          <span class="me-id">${esc(accountLabel)} · 点击修改名字</span>
+        </span>
+        <span class="add-mini" style="opacity:1;transform:none">${icon('i-edit')}</span>
+      </button>
+      <div class="me-stats">
+        <div class="me-stat"><b>${GAMES.length}</b><span>个圈子</span></div>
+        <div class="me-stat"><b>${CHARACTERS.length}</b><span>位角色</span></div>
+        <div class="me-stat"><b>${state.sessions.length}</b><span>段对话</span></div>
+      </div>
+      <div class="section-gap"></div>
+      <button class="settings-row" data-action="toggle-theme">
+        <span class="settings-icon">${icon('i-spark')}</span>
+        <span class="settings-label">跟随游戏配色</span>
+        <span class="switch ${state.themeFollow ? 'on' : ''}" role="switch" aria-checked="${state.themeFollow}"></span>
+      </button>
+      <button class="settings-row" data-action="toggle-tag">
+        <span class="settings-icon">${icon('i-book')}</span>
+        <span class="settings-label">显示作品标签</span>
+        <span class="switch ${state.showGameTag ? 'on' : ''}" role="switch" aria-checked="${state.showGameTag}"></span>
+      </button>
+      <div class="section-gap"></div>
+      <div class="settings-row">
+        <span class="settings-icon">${icon('i-user')}</span>
+        <span class="settings-label">当前账号</span>
+        <span class="settings-value account-value" title="${esc(accountLabel)}">${esc(accountLabel)}</span>
+      </div>
+      <button class="settings-row danger" data-action="logout">
+        <span class="settings-icon">${icon('i-logout')}</span>
+        <span class="settings-label">退出登录</span>
+        ${icon('i-chevron', 'chev')}
+      </button>
+      <div class="section-gap"></div>
+      <button class="settings-row" data-action="ai-settings">
+        <span class="settings-icon">${icon('i-sparkles')}</span>
+        <span class="settings-label">AI 接口</span>
+        <span class="settings-value">${state.ai.key ? 'Key 已填' : '本机代理'}</span>
+        ${icon('i-chevron', 'chev')}
+      </button>
+      <button class="settings-row" data-action="sources">
+        <span class="settings-icon">${icon('i-gamepad')}</span>
+        <span class="settings-label">游戏数据源</span>
+        <span class="settings-value">${GAMES.length} 款</span>
+        ${icon('i-chevron', 'chev')}
+      </button>
+      <button class="settings-row" data-action="about">
+        <span class="settings-icon">${icon('i-info')}</span>
+        <span class="settings-label">关于 Altalk</span>
+        <span class="settings-value">0.4.0</span>
+        ${icon('i-chevron', 'chev')}
+      </button>
+      <button class="settings-row danger" data-action="reset">
+        <span class="settings-icon">${icon('i-refresh')}</span>
+        <span class="settings-label">重置预览数据</span>
+        ${icon('i-chevron', 'chev')}
+      </button>
+      <div class="contact-sub" style="padding-top:14px">账号、对话与设置只保存在本机浏览器，清除站点数据会一并删除。</div>`;
+  }
+
+  function emptyListHTML(title, sub) {
+    return `<div class="chat-empty" style="padding:56px 24px;min-height:auto">
+      <span style="width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:#F4F5F7;color:#9AA0A8">${icon('i-search')}</span>
+      <h3>${esc(title)}</h3>
+      <p>${esc(sub)}</p>
+    </div>`;
+  }
+
+  /* ---------------- detail ---------------- */
+  function renderDetail() {
+    const detail = $('#detailPane');
+    const s = activeSession();
+
+    if (state.tab === 'me') {
+      detail.innerHTML = mePageHTML();
+    } else {
+      const contacts = state.tab === 'discover';
+      if (s && (contacts ? s.kind === 'private' : s.kind === 'group')) renderChat(s, detail);
+      else detail.innerHTML = emptyDetailHTML(contacts ? 'contacts' : 'groups');
+    }
+
+    const open = state.mobileChat && !!s && ((state.tab === 'private' && s.kind === 'group') || (state.tab === 'discover' && s.kind === 'private'));
+    $('#app').classList.toggle('chat-open', !!open);
+  }
+
+  function emptyDetailHTML(mode) {
+    const contacts = mode === 'contacts';
+    return `<div class="detail-empty">
+      <span class="brand-mark">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <defs>
+            <linearGradient id="brandGrad2" x1="2" y1="0" x2="30" y2="32" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#FF8FB1"/><stop offset=".52" stop-color="#8E7CF0"/><stop offset="1" stop-color="#57B7FF"/>
+            </linearGradient>
+          </defs>
+          <rect width="32" height="32" rx="10" fill="url(#brandGrad2)"/>
+          <path d="M9 9.5h14a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-6.2L12 26v-3.5H9a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3Z" fill="#fff"/>
+          <circle cx="12.6" cy="16" r="1.35" fill="#8E7CF0"/>
+          <circle cx="16.5" cy="16" r="1.35" fill="#8E7CF0"/>
+          <circle cx="20.4" cy="16" r="1.35" fill="#8E7CF0"/>
+        </svg>
+      </span>
+      <h2>${contacts ? '选择一位角色，开始 AI 私聊' : '还没有打开群聊'}</h2>
+      <p>${contacts ? '左边是全部角色。点一位角色，DeepSeek 会按角色口吻回复；群聊里没有 AI。' : '左边是群聊列表。群聊里没有 AI，所有台词都由你选择身份发送。'}</p>
+      ${contacts
+        ? `<button class="btn-new" data-action="tab" data-tab="private">${icon('i-users')}<span>去群聊</span></button>`
+        : `<button class="btn-new" data-action="new-chat">${icon('i-plus')}<span>新建群聊</span></button>`}
+    </div>`;
+  }
+
+  /* ---------------- speaker / composer fragments ---------------- */
+  function speakerAvatarHTML(sp, c) {
+    if (typeof sp === 'string' && sp.indexOf('char:') === 0) return avatarHTML(CHAR_MAP[sp.slice(5)] || c, 'av-36');
+    if (sp === 'char') return avatarHTML(c, 'av-36');
+    if (sp === 'story') return `<span class="speaker-ico">${icon('i-book')}</span>`;
+    if (sp === 'choice') return `<span class="speaker-ico">${icon('i-check')}</span>`;
+    if (sp === 'system') return `<span class="speaker-ico">${icon('i-bell')}</span>`;
+    return `<span class="avatar av-36" style="--gc-soft:#FFE7EF;--gc-header:#A06A86"><span class="initial">${esc(profileInitial())}</span></span>`;
+  }
+
+  function speakerPlaceholder(sp, c, s) {
+    if (!isGroup(s)) return `和 ${c.name} 说点什么…`;
+    if (sp === 'story') return '输入羁绊剧情标题（可留空）';
+    if (sp === 'choice') return '输入回复选项，用 / 分隔（可留空）';
+    if (sp === 'system') return '输入系统消息（可留空）';
+    const picked = typeof sp === 'string' && sp.indexOf('char:') === 0 ? CHAR_MAP[sp.slice(5)] : null;
+    if (picked) return `以 ${picked.name} 的身份发送…`;
+    return `以 ${state.profileName} 的身份发送…`;
+  }
+
+  function speakerChipsHTML(s, c) {
+    const me = `<button class="speaker-chip ${state.speaker === 'me' ? 'active' : ''}" data-action="speaker" data-speaker="me" title="以 ${esc(state.profileName)} 的身份发送">
+      <span class="mini-ico me-ico">${icon('i-user')}</span>
+      <span class="chip-label">${esc(state.profileName)}</span>
+    </button>`;
+    const members = membersOf(s)
+      .map((m) => {
+        const key = 'char:' + m.id;
+        return `<button class="speaker-chip ${state.speaker === key ? 'active' : ''}" data-action="speaker" data-speaker="${key}" title="以 ${esc(m.name)} 的身份发送">
+          ${avatarHTML(m, 'av-24')}
+          <span class="chip-label">${esc(m.name)}</span>
+        </button>`;
+      })
+      .join('');
+    const special = (sp, ico, label, title) =>
+      `<button class="speaker-chip is-special ${state.speaker === sp ? 'active' : ''}" data-action="speaker" data-speaker="${sp}" title="${title}">
+        <span class="mini-ico">${icon(ico)}</span><span class="chip-label">${label}</span>
+      </button>`;
+    return `${me}${members}<span class="speaker-sep"></span>${special('story', 'i-book', '羁绊', '羁绊剧情')}${special('choice', 'i-check', '回复', '回复选项')}${special('system', 'i-bell', '系统', '系统消息')}`;
+  }
+
+  function renderChat(s, detail) {
+    const c = charOf(s);
+    const g = gameOf(c);
+    const isG = isGroup(s);
+    const gc = state.themeFollow ? g.color : '#3B6EF6';
+    const gh = state.themeFollow ? g.header : '#2C5BE0';
+    const gs = state.themeFollow ? g.soft : '#EBF1FF';
+    const members = membersOf(s);
+
+    const chatIdHTML = isG
+      ? `${groupAvatarHTML(s, 'av-44')}
+        <div class="chat-meta">
+          <div class="chat-title">${esc(s.title)}<button class="title-edit" data-action="rename-group" title="修改群名" aria-label="修改群名">${icon('i-edit')}</button><span class="mode-badge no-ai">群聊 · 无 AI</span></div>
+          <div class="chat-sub">${groupPeopleCount(s)} 位成员 · ${esc(groupRoleSummary(s))}</div>
+        </div>`
+      : `${avatarHTML(c, 'av-38', { presence: true })}
+        <div class="chat-meta">
+          <div class="chat-title">${esc(c.name)}${state.showGameTag ? `<span class="game-chip">${esc(c.section || g.name)}</span>` : ''}<span class="mode-badge ai">AI</span></div>
+          <div class="chat-sub">AI 私聊 · ${esc(c.tag)}</div>
+        </div>`;
+
+    const replaying = !!(state.replay && state.replay.id === s.id);
+    const replayControl = `<div class="replay-box ${replaying ? 'is-playing' : ''}">
+      <input id="replayInterval" class="replay-interval" type="number" min="300" max="10000" step="100" value="${state.replayInterval}" title="每条消息的展示间隔（毫秒）" aria-label="录制间隔毫秒" ${replaying ? 'disabled' : ''}>
+      <button class="replay-btn ${replaying ? 'active' : ''}" data-action="replay" title="${replaying ? '停止录制并保存视频' : '录制对话视频到桌面'}" aria-label="${replaying ? '停止录制并保存视频' : '录制对话视频到桌面'}">
+        ${icon(replaying ? 'i-stop' : 'i-play')}<span class="replay-label">${replaying ? '停止' : '录制'}</span>
+      </button>
+    </div>`;
+
+    detail.innerHTML = `
+      <div class="chat-pane ${isG ? 'group-chat' : 'ai-chat'}" style="--gc:${gc};--gc-header:${gh};--gc-soft:${gs}">
+        <header class="chat-head">
+          <button class="back-btn" data-action="back" aria-label="返回">${icon('i-back')}</button>
+          <div class="chat-id">${chatIdHTML}</div>
+          <div class="chat-actions">
+            ${isG ? `<button class="icon-btn group-info-btn" data-action="group-info" title="群成员与身份" aria-label="群成员与身份">${icon('i-users')}</button>` : ''}
+            ${replayControl}
+            <button class="icon-btn export-btn" data-action="export" title="导出图片" aria-label="导出图片">${icon('i-download')}</button>
+            <button class="icon-btn" data-action="chat-menu" title="更多" aria-label="更多">${icon('i-more')}</button>
+          </div>
+        </header>
+
+        <div class="pop chat-menu-pop" id="chatMenu">
+          ${isG ? `<button class="pop-item" data-action="group-info"><span class="pop-ico">${icon('i-users')}</span>群成员与身份</button>
+          <button class="pop-item" data-action="rename-group"><span class="pop-ico">${icon('i-edit')}</span>修改群名</button>` : ''}
+          <button class="pop-item danger" data-action="clear-chat"><span class="pop-ico">${icon('i-trash')}</span>清空聊天记录</button>
+          <button class="pop-item danger" data-action="delete-chat"><span class="pop-ico">${icon('i-x')}</span>删除这段对话</button>
+          ${isG ? '' : `<button class="pop-item" data-action="ai-settings"><span class="pop-ico">${icon('i-sparkles')}</span>AI 接口设置</button>`}
+        </div>
+
+        <div class="messages" id="messages" aria-live="polite"></div>
+
+        <div class="composer-wrap">
+          <div class="composer">
+            <span class="composer-speaker" id="composerSpeaker">${
+              isG ? speakerAvatarHTML(state.speaker, c) : avatarHTML(c, 'av-36')
+            }</span>
+            <div class="input-shell">
+              <textarea id="composerInput" rows="1" maxlength="2000" placeholder="${esc(speakerPlaceholder(state.speaker, c, s))}" aria-label="消息输入框"></textarea>
+              <button class="emoji-btn" data-action="toggle-menu" data-menu="emoji" aria-label="贴图">${icon('i-smile')}</button>
+            </div>
+            <button class="round-btn img-btn" data-action="image" aria-label="插入图片" title="插入图片">${icon('i-image')}</button>
+            <button class="send-btn" id="sendBtn" data-action="send" aria-label="发送">${icon('i-send')}</button>
+          </div>
+
+          ${
+            isG
+              ? `<div class="speaker-row" aria-label="选择发送身份">${speakerChipsHTML(s, c)}</div>`
+              : `<div class="ai-strip">
+                  <span class="ai-orb">${icon('i-sparkles')}</span>
+                  <span class="ai-strip-copy"><b>DeepSeek</b> 会以 ${esc(c.name)} 的口吻回复</span>
+                  <button class="ai-settings-link" data-action="ai-settings">接口设置</button>
+                </div>`
+          }
+
+          <div class="pop emoji-pop" id="emojiPop">
+            <div class="emoji-grid">
+              ${EMOJIS.map((e) => `<button class="emoji-cell" data-action="emoji" data-emoji="${e}">${e}</button>`).join('')}
+            </div>
+          </div>
+        </div>
+      </div>`;
+
+    bindComposer(s);
+    renderMessages();
+  }
+
+  /* ---------------- messages ---------------- */
+  function renderMessages() {
+    const s = activeSession();
+    const box = $('#messages');
+    if (!s || !box) return;
+    const c = charOf(s);
+    const g = gameOf(c);
+    const isG = isGroup(s);
+
+    if (!s.messages.length) {
+      if (isG) {
+        box.innerHTML = `<div class="chat-empty" style="min-height:100%;justify-content:center">
+          ${groupAvatarHTML(s, 'av-64')}
+          <h3>${esc(s.title)}</h3>
+          <p>${esc(groupMemberText(s))}。这是一个没有 AI 的群聊，在下面切换身份，替任意一位成员说话。</p>
+        </div>`;
+      } else {
+        box.innerHTML = `<div class="chat-empty" style="min-height:100%;justify-content:center">
+          ${avatarHTML(c, 'av-64')}
+          <h3>和 ${esc(c.name)} 开始 AI 私聊</h3>
+          <p>${esc(c.section || g.name)} · ${esc(c.tag)}。DeepSeek 会以 ${esc(c.name)} 的口吻回复，对话只保存在本机。</p>
+          <div class="starters">
+            ${STARTERS.map((t) => `<button class="starter" data-action="starter" data-text="${esc(t)}">${esc(t)}</button>`).join('')}
+          </div>
+        </div>`;
+      }
+      return;
+    }
+
+    let html = `<div class="day"><span>今天</span></div>`;
+    const replaying = !!(state.replay && state.replay.id === s.id);
+    const visibleMessages = replaying ? s.messages.slice(0, state.replay.count) : s.messages;
+    if (replaying) {
+      html += `<div class="replay-banner"><span class="replay-dot"></span>正在录制：每 ${state.replay.interval}ms 一条 · <b>${state.replay.count}/${s.messages.length}</b></div>`;
+    }
+    let prev = null;
+    for (const m of visibleMessages) {
+      if (m.kind === 'system') {
+        html += `<div class="msg-system"><span>${icon('i-bell')}${esc(m.text)}</span></div>`;
+        prev = null;
+        continue;
+      }
+      const same =
+        prev &&
+        prev.from === m.from &&
+        prev.kind !== 'choice' &&
+        m.kind !== 'choice' &&
+        prev.kind !== 'story' &&
+        m.kind !== 'story';
+      const first = !same;
+      html += messageHTML(m, first, s);
+      prev = m;
+    }
+    if (state.aiBusy === s.id) {
+      html += `<div class="msg them first typing-msg">
+        ${avatarHTML(c, 'av-38')}
+        <div class="msg-body"><span class="msg-name">${esc(c.name)}</span><div class="bubble typing-bubble"><span></span><span></span><span></span></div></div>
+      </div>`;
+    }
+
+    box.innerHTML = html;
+    const nodes = box.querySelectorAll('.msg');
+    if (nodes.length) nodes[nodes.length - 1].classList.add('msg-in');
+    requestAnimationFrame(() => {
+      box.scrollTop = box.scrollHeight;
+    });
+  }
+
+  function messageActionsHTML(m) {
+    const editable = m.kind !== 'sticker' && m.kind !== 'image';
+    return `<div class="msg-actions">
+      ${editable ? `<button class="msg-edit" data-action="edit-msg" data-id="${esc(m.id)}" title="修改这段文字" aria-label="修改文字">${icon('i-edit')}</button>` : ''}
+      <button class="msg-delete" data-action="delete-msg" data-id="${esc(m.id)}" title="删除这条消息" aria-label="删除消息">${icon('i-trash')}</button>
+    </div>`;
+  }
+
+  function messageHTML(m, first, s) {
+    const from = m.from === 'me' ? 'me' : 'them';
+    const sender = senderOf(m, s);
+    const g = gameOf(sender || charOf(s));
+    const avatar = from === 'them' ? (first ? avatarHTML(sender || charOf(s), 'av-38') : '<span class="msg-spacer"></span>') : '';
+    const name = from === 'them' && first && sender ? `<span class="msg-name">${esc(sender.name)}</span>` : '';
+
+    if (m.kind === 'sticker') {
+      return `<div class="msg ${from} ${first ? 'first' : ''}">
+        ${avatar}
+        <div class="msg-body">${name}<div class="sticker-msg">${esc(m.text)}</div>${messageActionsHTML(m)}</div>
+      </div>`;
+    }
+
+    if (m.kind === 'image') {
+      return `<div class="msg ${from} ${first ? 'first' : ''}">
+        ${avatar}
+        <div class="msg-body">${name}
+          <div class="media-card">
+            <div class="media-ph" style="--gc-soft:${g.soft};--gc-header:${g.header}">
+              ${icon('i-image')}<span>图片消息</span>
+            </div>
+          </div>
+          ${messageActionsHTML(m)}
+        </div>
+      </div>`;
+    }
+
+    if (m.kind === 'story') {
+      return `<div class="msg ${from} first" data-msg-id="${esc(m.id)}">
+        ${avatar}
+        <div class="msg-body">
+          <div class="story-card">
+            <div class="story-top">${icon('i-book')}羁绊剧情</div>
+            <div class="story-body">
+              <div class="story-title">${esc(m.title || '未命名剧情')}</div>
+              <div class="story-sub">${esc(m.sub || g.name)}</div>
+              <button class="story-btn" data-action="soon" data-title="剧情播放器">观看剧情</button>
+            </div>
+          </div>
+          ${messageActionsHTML(m)}
+        </div>
+      </div>`;
+    }
+
+    if (m.kind === 'choice') {
+      const opts = m.options || [];
+      return `<div class="msg me first">
+        <div class="msg-body">
+          <div class="choice-card">
+            <div class="choice-head">${icon('i-check')}回复选项</div>
+            ${opts
+              .map((o) => {
+                const picked = m.picked === o;
+                const disabled = !!m.picked;
+                return `<button class="choice-opt ${picked ? 'picked' : ''}" data-action="pick-option" data-msg="${m.id}" data-opt="${esc(o)}" ${disabled ? 'disabled' : ''}>${esc(o)}</button>`;
+              })
+              .join('')}
+          </div>
+          ${messageActionsHTML(m)}
+        </div>
+      </div>`;
+    }
+
+    return `<div class="msg ${from} ${first ? 'first' : ''}" data-msg-id="${esc(m.id)}">
+      ${avatar}
+      <div class="msg-body">${name}<div class="bubble">${esc(m.text)}</div>${messageActionsHTML(m)}
+      </div>
+    </div>`;
+  }
+
+  /* ---------------- composer ---------------- */
+  function bindComposer(s) {
+    const input = $('#composerInput');
+    if (!input) return;
+    const c = charOf(s);
+    input.value = state.drafts[s.id] || '';
+    input.placeholder = speakerPlaceholder(state.speaker, c, s);
+    autosize(input);
+    input.addEventListener('input', () => {
+      state.drafts[s.id] = input.value;
+      autosize(input);
+      updateSendState();
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        sendText(input.value);
+      }
+    });
+    input.addEventListener('compositionstart', () => {
+      input.dataset.composing = '1';
+    });
+    input.addEventListener('compositionend', () => {
+      delete input.dataset.composing;
+    });
+    updateSendState();
+  }
+
+  function autosize(el) {
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 118) + 'px';
+  }
+
+  function updateSendState() {
+    const input = $('#composerInput');
+    const btn = $('#sendBtn');
+    if (!input || !btn) return;
+    const s = activeSession();
+    const group = isGroup(s);
+    btn.disabled = group ? !isSpecialSpeaker(state.speaker) && !input.value.trim() : !input.value.trim();
+  }
+
+  function setSpeaker(sp) {
+    const s = activeSession();
+    if (!s || !isGroup(s)) {
+      state.speaker = 'me';
+      return;
+    }
+    if (!(sp === 'me' || sp === 'story' || sp === 'choice' || sp === 'system' || sp.indexOf('char:') === 0)) return;
+    state.speaker = sp;
+    const c = speakerChar(s);
+    $$('.speaker-chip').forEach((chip) => chip.classList.toggle('active', chip.dataset.speaker === sp));
+    const holder = $('#composerSpeaker');
+    if (holder) holder.innerHTML = speakerAvatarHTML(sp, c);
+    const input = $('#composerInput');
+    if (input) {
+      input.placeholder = speakerPlaceholder(sp, c, s);
+      input.focus();
+    }
+    updateSendState();
+  }
+
+  function sendText(text) {
+    const s = activeSession();
+    if (!s) return;
+    closeMenus();
+    if (state.replay) stopReplay(true);
+    const group = isGroup(s);
+    const c = charOf(s);
+    const sp = group ? state.speaker : 'me';
+    const t = String(text || '').trim();
+    if (!t && !isSpecialSpeaker(sp)) return;
+
+    const base = { id: 'm' + uid(), time: nowTime() };
+    let msg = null;
+    const pickedChar = typeof sp === 'string' && sp.indexOf('char:') === 0 ? CHAR_MAP[sp.slice(5)] || c : null;
+    if (group && pickedChar) {
+      msg = { ...base, from: pickedChar.id, kind: 'text', text: t };
+    } else if (group && sp === 'story') {
+      msg = { ...base, from: membersOf(s)[0].id, kind: 'story', title: t || '和' + c.name + '的羁绊剧情', sub: c.tag };
+    } else if (group && sp === 'choice') {
+      const options = t
+        ? t.split(/[\/\n]/).map((x) => x.trim()).filter(Boolean)
+        : ['好呀，一起去吧', '下次一定', '让我再想想吧'];
+      msg = { ...base, from: 'me', kind: 'choice', options: options.length ? options : ['好呀，一起去吧'] };
+    } else if (group && sp === 'system') {
+      msg = { ...base, from: 'system', kind: 'system', text: t || '已读' };
+    } else {
+      msg = { ...base, from: 'me', kind: 'text', text: t };
+    }
+
+    s.messages.push(msg);
+    s.preview = previewText(s);
+    s.time = '刚刚';
+    s.unread = 0;
+    state.drafts[s.id] = '';
+
+    const input = $('#composerInput');
+    if (input) {
+      input.value = '';
+      autosize(input);
+      updateSendState();
+    }
+    save();
+    renderMessages();
+    updateChatRow(s);
+    if (!group && msg.kind === 'text') askAiReply(s);
+  }
+
+  function insertImage() {
+    const s = activeSession();
+    if (!s) return;
+    closeMenus();
+    const group = isGroup(s);
+    const picked = group && typeof state.speaker === 'string' && state.speaker.indexOf('char:') === 0 ? CHAR_MAP[state.speaker.slice(5)] : null;
+    const from = picked ? picked.id : 'me';
+    s.messages.push({ id: 'm' + uid(), from: from, kind: 'image', time: nowTime() });
+    s.preview = previewText(s);
+    s.time = '刚刚';
+    save();
+    renderMessages();
+    updateChatRow(s);
+  }
+
+  function pickOption(msgId, opt) {
+    const s = activeSession();
+    if (!s) return;
+    const m = s.messages.find((x) => x.id === msgId);
+    if (!m || m.picked) return;
+    m.picked = opt;
+    s.messages.push({ id: 'm' + uid(), from: 'me', kind: 'text', text: opt, time: nowTime() });
+    s.preview = opt;
+    s.time = '刚刚';
+    save();
+    renderMessages();
+    updateChatRow(s);
+  }
+
+  function sendEmoji(emoji) {
+    const s = activeSession();
+    if (!s) return;
+    closeMenus();
+    const group = isGroup(s);
+    const picked = group && typeof state.speaker === 'string' && state.speaker.indexOf('char:') === 0 ? CHAR_MAP[state.speaker.slice(5)] : null;
+    const from = picked ? picked.id : 'me';
+    s.messages.push({ id: 'm' + uid(), from: from, kind: 'sticker', text: emoji, time: nowTime() });
+    s.preview = '[贴图] ' + emoji;
+    s.time = '刚刚';
+    save();
+    renderMessages();
+    updateChatRow(s);
+  }
+
+  /* ---------------- AI private chat ---------------- */
+  function buildSystemPrompt(c) {
+    const g = gameOf(c);
+    return `你在 Altalk 里扮演《${c.section || g.name}》的角色「${c.name}」。角色资料：${c.tag}。请始终用第一人称、符合角色性格和说话习惯地回复，像即时聊天一样自然简短（通常 1-3 句），不要使用 Markdown，不要解释你是 AI，也不要复述用户的整句话。`;
+  }
+
+  async function askAiReply(s) {
+    if (!s || isGroup(s) || state.aiBusy) return;
+    const cfg = state.ai;
+    if (!cfg || !cfg.endpoint) {
+      toast('还没有配置 AI 接口');
+      openAiSettings();
+      return;
+    }
+    const c = charOf(s);
+    if (!c) return;
+    state.aiBusy = s.id;
+    save();
+    renderMessages();
+
+    const history = s.messages
+      .filter((m) => m.kind === 'text' && m.text && (m.from === 'me' || CHAR_MAP[m.from]))
+      .slice(-16)
+      .map((m) => ({ role: m.from === 'me' ? 'user' : 'assistant', content: m.text }));
+
+    const payload = {
+      model: cfg.model || AI_DEFAULT_MODEL,
+      baseUrl: cfg.baseUrl || AI_DEFAULT_BASE,
+      messages: [{ role: 'system', content: buildSystemPrompt(c) }, ...history],
+      temperature: 0.9,
+      max_tokens: 420,
+      stream: false,
+      character: { id: c.id, name: c.name, game: c.game, tag: c.tag }
+    };
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 50000);
+
+    try {
+      const headers = { 'Content-Type': 'application/json', Accept: 'application/json' };
+      if (cfg.key) headers.Authorization = 'Bearer ' + cfg.key;
+      const res = await fetch(cfg.endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload),
+        signal: controller.signal
+      });
+      let data = {};
+      try {
+        data = await res.json();
+      } catch (e) {
+        /* non-JSON error */
+      }
+      if (!res.ok) {
+        const detail = (data && (data.message || data.error_description || data.error)) || 'HTTP ' + res.status;
+        throw new Error(detail);
+      }
+      const reply = String(
+        data.reply ||
+          (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) ||
+          data.content ||
+          ''
+      ).trim();
+      if (!reply) throw new Error('接口返回了空内容');
+      s.messages.push({ id: 'm' + uid(), from: c.id, kind: 'text', text: reply, time: nowTime() });
+      s.preview = reply;
+      s.time = '刚刚';
+      s.unread = 0;
+    } catch (e) {
+      const message = e && e.name === 'AbortError' ? '请求超时' : e && e.message ? e.message : '请稍后重试';
+      s.messages.push({
+        id: 'm' + uid(),
+        from: 'system',
+        kind: 'system',
+        text: 'AI 回复失败：' + message + '（可在「我 → AI 接口」里检查配置）',
+        time: nowTime()
+      });
+      toast('AI 回复失败，请检查接口配置');
+    } finally {
+      window.clearTimeout(timeout);
+      if (state.aiBusy === s.id) state.aiBusy = null;
+      save();
+      if (state.activeId === s.id) renderMessages();
+      updateChatRow(s);
+    }
+  }
+
+  function saveAiConfig(next) {
+    state.ai = {
+      endpoint: String(next.endpoint || AI_DEFAULT_ENDPOINT).trim() || AI_DEFAULT_ENDPOINT,
+      key: String(next.key || ''),
+      baseUrl: String(next.baseUrl || AI_DEFAULT_BASE).trim() || AI_DEFAULT_BASE,
+      model: String(next.model || AI_DEFAULT_MODEL).trim() || AI_DEFAULT_MODEL
+    };
+    try {
+      localStorage.setItem(AI_CONFIG_KEY, JSON.stringify(state.ai));
+    } catch (e) {
+      /* ignore */
+    }
+  }
+
+  function aiPresetFor(baseUrl, model) {
+    const match = Object.entries(AI_PRESETS).find(([, p]) => p.baseUrl === baseUrl && p.model === model);
+    return match ? match[0] : 'custom';
+  }
+
+  function applyAiPreset(preset) {
+    const p = AI_PRESETS[preset];
+    if (!p) return;
+    const base = $('#aiBaseUrl');
+    const model = $('#aiModel');
+    if (base) base.value = p.baseUrl;
+    if (model) model.value = p.model;
+  }
+
+  function openAiSettings() {
+    state.modal = 'ai';
+    renderOverlay();
+    window.setTimeout(() => {
+      const preset = $('#aiPreset');
+      if (preset) {
+        preset.value = aiPresetFor(state.ai.baseUrl, state.ai.model);
+        preset.addEventListener('change', () => applyAiPreset(preset.value));
+      }
+      const input = $('#aiBaseUrl');
+      if (input) input.focus();
+    }, 40);
+  }
+
+  function saveAiSettings() {
+    const endpoint = $('#aiEndpoint');
+    const key = $('#aiKey');
+    const baseUrl = $('#aiBaseUrl');
+    const model = $('#aiModel');
+    const endpointValue = endpoint ? endpoint.value.trim() : '';
+    const baseValue = baseUrl ? baseUrl.value.trim() : '';
+    const err = $('#aiError');
+    if (!endpointValue) {
+      if (err) {
+        err.textContent = '请填写接口地址。';
+        err.hidden = false;
+      }
+      return;
+    }
+    if (!/^https?:\/\//i.test(baseValue)) {
+      if (err) {
+        err.textContent = '上游地址需要以 http:// 或 https:// 开头。';
+        err.hidden = false;
+      }
+      return;
+    }
+    saveAiConfig({
+      endpoint: endpointValue,
+      key: key ? key.value.trim() : '',
+      baseUrl: baseValue,
+      model: model ? model.value.trim() : AI_DEFAULT_MODEL
+    });
+    closeModal();
+    toast('AI 接口已保存');
+    renderAll();
+  }
+
+  /* ---------------- group chat ---------------- */
+  function openGroup() {
+    state.privateSection = 'groups';
+    state.modal = 'group';
+    state.groupSelected = [];
+    state.groupGame = 'all';
+    state.groupQuery = '';
+    state.groupName = '';
+    state.groupError = '';
+    renderListPane();
+    renderOverlay();
+    window.setTimeout(() => {
+      const input = $('#groupName');
+      if (input) input.focus();
+    }, 40);
+  }
+
+  function renderGroupTabs() {
+    const tabs = $('#groupTabs');
+    if (!tabs) return;
+    tabs.innerHTML =
+      `<button class="picker-tab ${state.groupGame === 'all' ? 'active' : ''}" data-action="group-game" data-game="all" style="--gc:#b9bfc9"><span class="dot"></span>全部</button>` +
+      GAMES.map(
+        (g) =>
+          `<button class="picker-tab ${state.groupGame === g.id ? 'active' : ''}" data-action="group-game" data-game="${g.id}" style="--gc:${g.color}" title="${esc(g.name)}"><span class="dot"></span>${esc(gameLabel(g))}</button>`
+      ).join('');
+  }
+
+  function renderGroupGrid() {
+    const grid = $('#groupGrid');
+    if (!grid) return;
+    const q = state.groupQuery.trim().toLowerCase();
+    const list = CHARACTERS.filter((c) => {
+      if (state.groupGame !== 'all' && c.game !== state.groupGame) return false;
+      if (!q) return true;
+      const g = GAME_MAP[c.game];
+      return [c.name, c.tag, g.name, g.en].some((v) => String(v).toLowerCase().includes(q));
+    });
+    if (!list.length) {
+      grid.innerHTML = `<div class="picker-empty" style="grid-column:1/-1">没有找到角色，换个关键词试试。</div>`;
+    } else {
+      grid.innerHTML = list
+        .map((c) => {
+          const checked = state.groupSelected.includes(c.id);
+          return `<button class="pick-item group-pick ${checked ? 'checked' : ''}" data-action="group-pick" data-char="${c.id}" aria-pressed="${checked}">
+            ${avatarHTML(c, '')}
+            <span class="pick-name">${esc(c.name)}</span>
+            <span class="pick-tag">${esc(gameLabel(gameOf(c)))}</span>
+            ${checked ? `<span class="pick-check">${icon('i-check')}</span>` : ''}
+          </button>`;
+        })
+        .join('');
+    }
+    updateGroupModal();
+  }
+
+  function updateGroupModal() {
+    const count = state.groupSelected.length;
+    const countEl = $('#groupCount');
+    if (countEl) countEl.textContent = count ? `已选 ${count} 位` : '至少选择 2 位角色';
+    const create = $('#groupCreate');
+    if (create) create.disabled = count < 2;
+    const name = $('#groupName');
+    if (name && state.groupName !== name.value) state.groupName = name.value;
+    const err = $('#groupError');
+    if (err) {
+      err.hidden = !state.groupError;
+      err.textContent = state.groupError || '';
+    }
+  }
+
+  function toggleGroupPick(charId) {
+    if (!CHAR_MAP[charId]) return;
+    const index = state.groupSelected.indexOf(charId);
+    if (index === -1) state.groupSelected.push(charId);
+    else state.groupSelected.splice(index, 1);
+    state.groupError = '';
+    renderGroupGrid();
+  }
+
+  function createGroup() {
+    if (state.groupSelected.length < 2) {
+      state.groupError = '群聊至少需要 2 位角色。';
+      updateGroupModal();
+      return;
+    }
+    const members = state.groupSelected.slice();
+    const first = CHAR_MAP[members[0]];
+    const nameInput = $('#groupName');
+    const title = String((nameInput && nameInput.value) || state.groupName || '').trim().slice(0, 24) || `${first.name}的群聊`;
+    const id = 'g-' + uid();
+    const session = {
+      id,
+      kind: 'group',
+      char: first.id,
+      members,
+      owner: first.id,
+      admins: [],
+      title,
+      pinned: false,
+      unread: 0,
+      time: '刚刚',
+      preview: '群聊已创建',
+      messages: [
+        { id: 'm' + uid(), from: 'system', kind: 'system', text: `我 创建了群聊「${title}」`, time: nowTime() }
+      ]
+    };
+    state.sessions.unshift(session);
+    state.activeId = id;
+    state.infoId = id;
+    state.tab = 'private';
+    state.mobileChat = true;
+    state.speaker = 'me';
+    closeModal();
+    save();
+    renderAll();
+    toast('群聊已创建');
+  }
+
+  /* ---------------- group roles / member management ---------------- */
+  function openGroupInfo() {
+    const s = activeSession();
+    if (!s || !isGroup(s)) return;
+    stopReplay(true);
+    state.infoId = s.id;
+    state.modal = 'group-info';
+    renderOverlay();
+  }
+
+  function openGroupRename() {
+    const s = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+    if (!s || !isGroup(s)) return;
+    stopReplay(true);
+    state.infoId = s.id;
+    state.groupRenameValue = s.title;
+    state.groupRenameError = '';
+    state.modal = 'group-rename';
+    renderOverlay();
+  }
+
+  function saveGroupName() {
+    const s = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+    if (!s || !isGroup(s)) return;
+    const input = $('#groupRenameInput');
+    const value = String((input && input.value) || state.groupRenameValue || '').trim().slice(0, 24);
+    if (!value) {
+      state.groupRenameError = '群名不能为空。';
+      const err = $('#groupRenameError');
+      if (err) {
+        err.hidden = false;
+        err.textContent = state.groupRenameError;
+      }
+      return;
+    }
+    if (value !== s.title) {
+      const old = s.title;
+      s.title = value;
+      s.messages.push({ id: 'm' + uid(), from: 'system', kind: 'system', text: `群主 ${groupOwnerLabel(s)} 将群名从「${old}」改为「${value}」`, time: nowTime() });
+      s.time = '刚刚';
+      s.preview = s.messages[s.messages.length - 1].text;
+    }
+    state.groupRenameError = '';
+    closeModal();
+    save();
+    renderAll();
+    toast('群名已保存');
+  }
+
+  function toggleGroupAdmin(charId) {
+    const s = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+    const c = CHAR_MAP[charId];
+    if (!s || !c || !isGroup(s) || !groupCanManage(s)) return;
+    if (s.owner === charId) {
+      toast('群主不能设为管理员。');
+      return;
+    }
+    const isAdmin = s.admins.includes(charId);
+    if (isAdmin) s.admins = s.admins.filter((id) => id !== charId);
+    else s.admins.push(charId);
+    s.messages.push({
+      id: 'm' + uid(),
+      from: 'system',
+      kind: 'system',
+      text: isAdmin ? `群主 ${groupOwnerLabel(s)} 取消了 ${c.name} 的管理员` : `群主 ${groupOwnerLabel(s)} 将 ${c.name} 设为管理员`,
+      time: nowTime()
+    });
+    s.time = '刚刚';
+    s.preview = s.messages[s.messages.length - 1].text;
+    save();
+    renderAll();
+    renderOverlay();
+    toast(isAdmin ? `已取消 ${c.name} 的管理员` : `已将 ${c.name} 设为管理员`);
+  }
+
+  function kickGroupMember(charId) {
+    const s = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+    const c = CHAR_MAP[charId];
+    if (!s || !c || !isGroup(s) || !groupCanManage(s)) return;
+    if (s.owner === charId) {
+      toast('群主不能被移出群聊。');
+      return;
+    }
+    if (s.members.length <= 1) {
+      toast('群聊至少保留一位成员。');
+      return;
+    }
+    if (!window.confirm(`将 ${c.name} 移出群聊？这会生成一条群提示，且无法撤销。`)) return;
+    s.members = s.members.filter((id) => id !== charId);
+    s.admins = s.admins.filter((id) => id !== charId);
+    if (s.char === charId) s.char = s.members[0];
+    if (state.speaker === 'char:' + charId) state.speaker = 'me';
+    s.messages.push({
+      id: 'm' + uid(),
+      from: 'system',
+      kind: 'system',
+      text: `群主 ${groupOwnerLabel(s)} 将 ${c.name} 移出了群聊`,
+      time: nowTime()
+    });
+    s.time = '刚刚';
+    s.preview = s.messages[s.messages.length - 1].text;
+    save();
+    renderAll();
+    renderOverlay();
+    toast(`${c.name} 已被移出群聊`);
+  }
+
+  /* ---------------- message editing / replay ---------------- */
+  function messageDeleteSummary(m) {
+    if (m.kind === 'story') return `羁绊剧情：${m.title || '未命名剧情'}`;
+    if (m.kind === 'choice') return `回复选项：${(m.options || []).join(' / ')}`;
+    if (m.kind === 'image') return '图片消息';
+    if (m.kind === 'sticker') return `贴图：${m.text}`;
+    return m.text || '这条消息';
+  }
+
+  function openDeleteMessage(id) {
+    const s = activeSession();
+    const m = s && s.messages.find((x) => x.id === id);
+    if (!s || !m) return;
+    stopReplay(true);
+    state.deleteMsgId = id;
+    state.modal = 'delete-msg';
+    renderOverlay();
+  }
+
+  function confirmDeleteMessage() {
+    const s = activeSession();
+    if (!s) return;
+    const idx = s.messages.findIndex((x) => x.id === state.deleteMsgId);
+    if (idx < 0) {
+      closeModal();
+      return;
+    }
+    s.messages.splice(idx, 1);
+    s.preview = previewText(s);
+    s.time = '刚刚';
+    state.deleteMsgId = null;
+    closeModal();
+    save();
+    renderMessages();
+    updateChatRow(s);
+    toast('消息已删除');
+  }
+
+  function editMessage(id) {
+    const s = activeSession();
+    const m = s && s.messages.find((x) => x.id === id);
+    if (!s || !m) return;
+    if (m.kind === 'sticker' || m.kind === 'image' || m.kind === 'system') {
+      toast('这条消息不支持直接改文字。');
+      return;
+    }
+    stopReplay(true);
+    state.editMsgId = id;
+    state.editMsgText =
+      m.kind === 'story' ? m.title || '' : m.kind === 'choice' ? (m.options || []).join('\n') : m.text || '';
+    state.editMsgError = '';
+    state.modal = 'edit-msg';
+    renderOverlay();
+  }
+
+  function saveMessageEdit() {
+    const s = activeSession();
+    const m = s && s.messages.find((x) => x.id === state.editMsgId);
+    if (!s || !m) return;
+    const input = $('#editMsgInput');
+    const value = String((input && input.value) || state.editMsgText || '').trim();
+    if (!value) {
+      state.editMsgError = '文字不能为空。';
+      const err = $('#editMsgError');
+      if (err) {
+        err.hidden = false;
+        err.textContent = state.editMsgError;
+      }
+      return;
+    }
+    if (m.kind === 'story') m.title = value;
+    else if (m.kind === 'choice') {
+      const options = value
+        .split(/[\/\n]/)
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .slice(0, 8);
+      if (options.length < 2) {
+        state.editMsgError = '回复选项至少保留 2 个，每行一个。';
+        const err = $('#editMsgError');
+        if (err) {
+          err.hidden = false;
+          err.textContent = state.editMsgError;
+        }
+        return;
+      }
+      m.options = options;
+      if (m.picked && !options.includes(m.picked)) delete m.picked;
+    } else m.text = value;
+    m.edited = true;
+    s.preview = previewText(s);
+    state.editMsgError = '';
+    closeModal();
+    save();
+    renderMessages();
+    updateChatRow(s);
+    toast('文字已修改');
+  }
+
+  /* ---------------- video recording to Desktop ---------------- */
+  const RECORD_ENDPOINT = 'http://127.0.0.1:5190/api/record';
+  const RECORD_W = 1080;
+  const RECORD_H = 1350;
+  const recordImages = new Map();
+
+  function recordImage(src) {
+    if (!src) return Promise.resolve(null);
+    if (recordImages.has(src)) return recordImages.get(src);
+    const p = new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+    recordImages.set(src, p);
+    return p;
+  }
+
+  function recordRoundRect(ctx, x, y, w, h, r) {
+    const radius = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.arcTo(x + w, y, x + w, y + h, radius);
+    ctx.arcTo(x + w, y + h, x, y + h, radius);
+    ctx.arcTo(x, y + h, x, y, radius);
+    ctx.arcTo(x, y, x + w, y, radius);
+    ctx.closePath();
+  }
+
+  function recordWrap(ctx, text, maxWidth) {
+    const chars = Array.from(String(text || ''));
+    const lines = [];
+    let line = '';
+    for (const ch of chars) {
+      if (ch === '\n') {
+        lines.push(line);
+        line = '';
+        continue;
+      }
+      const next = line + ch;
+      if (line && ctx.measureText(next).width > maxWidth) {
+        lines.push(line);
+        line = ch;
+      } else {
+        line = next;
+      }
+    }
+    if (line || !lines.length) lines.push(line);
+    return lines;
+  }
+
+  function recordLayout(ctx, m, s) {
+    if (m.kind === 'system') return { type: 'system', text: m.text || '', height: 48 };
+    if (m.kind === 'story') return { type: 'story', title: m.title || '羁绊剧情', sub: m.sub || '', height: 124 };
+    if (m.kind === 'choice') {
+      const options = Array.isArray(m.options) ? m.options : [];
+      return { type: 'choice', options, height: 96 + options.length * 46 };
+    }
+    const fromMe = m.from === 'me';
+    const sender = fromMe ? null : senderOf(m, s) || charOf(s);
+    const text = m.kind === 'image' ? '[图片]' : m.kind === 'sticker' ? `[贴图] ${m.text || ''}` : (m.text || '');
+    ctx.font = '26px "Microsoft YaHei", "PingFang SC", sans-serif';
+    const lines = recordWrap(ctx, text, 720);
+    return { type: 'text', fromMe, sender, text, lines, height: Math.max(64, lines.length * 38 + 30) };
+  }
+
+  function drawRecordAvatar(ctx, img, x, y, size, color, initial) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.clip();
+    if (img) {
+      ctx.drawImage(img, x, y, size, size);
+    } else {
+      ctx.fillStyle = color || '#94A3B8';
+      ctx.fillRect(x, y, size, size);
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 24px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(initial || '?', x + size / 2, y + size / 2 + 9);
+    }
+    ctx.restore();
+  }
+
+  function drawRecordMessage(ctx, s, m, layout, top, first) {
+    const W = RECORD_W;
+    if (layout.type === 'system') {
+      ctx.font = '22px "Microsoft YaHei", sans-serif';
+      const tw = Math.min(760, ctx.measureText(layout.text).width + 56);
+      const x = (W - tw) / 2;
+      ctx.fillStyle = 'rgba(148,163,184,.16)';
+      recordRoundRect(ctx, x, top, tw, 40, 20);
+      ctx.fill();
+      ctx.fillStyle = '#64748B';
+      ctx.textAlign = 'center';
+      ctx.fillText(layout.text.slice(0, 42), W / 2, top + 27);
+      return;
+    }
+    if (layout.type === 'story' || layout.type === 'choice') {
+      const x = 180;
+      const w = W - 360;
+      ctx.fillStyle = '#FFFFFF';
+      recordRoundRect(ctx, x, top, w, layout.height, 22);
+      ctx.fill();
+      ctx.strokeStyle = '#DCE5F0';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#3B6EF6';
+      ctx.font = 'bold 22px "Microsoft YaHei", sans-serif';
+      ctx.fillText(layout.type === 'story' ? '羁绊剧情' : '回复选项', x + 28, top + 38);
+      if (layout.type === 'story') {
+        ctx.fillStyle = '#1F2937';
+        ctx.font = 'bold 28px "Microsoft YaHei", sans-serif';
+        ctx.fillText(layout.title, x + 28, top + 78);
+        ctx.fillStyle = '#64748B';
+        ctx.font = '22px "Microsoft YaHei", sans-serif';
+        ctx.fillText(layout.sub, x + 28, top + 108);
+      } else {
+        layout.options.forEach((opt, i) => {
+          const oy = top + 64 + i * 46;
+          ctx.fillStyle = '#F1F5FB';
+          recordRoundRect(ctx, x + 24, oy, w - 48, 34, 17);
+          ctx.fill();
+          ctx.fillStyle = '#334155';
+          ctx.font = '22px "Microsoft YaHei", sans-serif';
+          ctx.fillText(opt.slice(0, 38), x + 44, oy + 23);
+        });
+      }
+      return;
+    }
+    const size = 56;
+    const sender = layout.sender;
+    const color = sender ? (GAME_MAP[sender.game] || GAMES[0]).color : '#C7D2FE';
+    if (!layout.fromMe && sender) {
+      drawRecordAvatar(ctx, sender._recordImg, 40, top + (first ? 24 : 0), size, color, sender.name.slice(0, 1));
+    }
+    if (first && sender && isGroup(s)) {
+      ctx.fillStyle = '#64748B';
+      ctx.font = '18px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(sender.name, 40 + size + 12, top + 16);
+    }
+    ctx.font = '26px "Microsoft YaHei", "PingFang SC", sans-serif';
+    const textW = Math.max(...layout.lines.map((line) => ctx.measureText(line).width), 1);
+    const bw = Math.min(780, Math.max(150, textW + 44));
+    const bh = layout.height;
+    const x = layout.fromMe ? W - 64 - bw : 40 + size + 12;
+    const y = top + (first && isGroup(s) ? 24 : 0);
+    ctx.fillStyle = layout.fromMe ? '#4A8AC6' : '#4B5A6F';
+    recordRoundRect(ctx, x, y, bw, bh, 18);
+    ctx.fill();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'left';
+    layout.lines.forEach((line, i) => ctx.fillText(line, x + 22, y + 34 + i * 38));
+    if (layout.fromMe) {
+      drawRecordAvatar(ctx, state.authUser ? null : null, W - 52, y, 36, '#C7D2FE', '我');
+    }
+  }
+
+  function drawRecordFrame(ctx, s, count) {
+    const W = RECORD_W;
+    const H = RECORD_H;
+    const g = gameOf(charOf(s));
+    const head = s.title || (charOf(s) ? charOf(s).name : '对话');
+    const sub = isGroup(s) ? `群聊 · 无 AI · ${membersOf(s).length} 位成员` : `${charOf(s) ? charOf(s).name : ''} · AI 私聊`;
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#F5F8FB');
+    bg.addColorStop(1, '#EEF4FA');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(255,255,255,.9)';
+    ctx.fillRect(0, 0, W, 146);
+    ctx.fillStyle = g.color;
+    ctx.fillRect(0, 0, W, 6);
+    const headChar = isGroup(s) ? membersOf(s)[0] : charOf(s);
+    if (headChar) drawRecordAvatar(ctx, headChar._recordImg, 44, 40, 66, g.color, headChar.name.slice(0, 1));
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#111827';
+    ctx.font = 'bold 32px "Microsoft YaHei", sans-serif';
+    ctx.fillText(head, 128, 72);
+    ctx.fillStyle = '#64748B';
+    ctx.font = '20px "Microsoft YaHei", sans-serif';
+    ctx.fillText(sub, 128, 105);
+
+    const visible = s.messages.slice(0, Math.max(0, count));
+    const layouts = visible.map((m) => recordLayout(ctx, m, s));
+    let cursor = H - 70;
+    for (let i = layouts.length - 1; i >= 0; i -= 1) {
+      const layout = layouts[i];
+      const h = layout.height + (layout.type === 'text' ? 18 : 22);
+      cursor -= h;
+      drawRecordMessage(ctx, s, visible[i], layout, cursor, i === 0 || visible[i - 1].from !== visible[i].from);
+      cursor -= 8;
+    }
+    ctx.fillStyle = 'rgba(100,116,139,.7)';
+    ctx.font = '16px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('Altalk · 对话录制', W / 2, H - 22);
+    ctx.fillStyle = g.color;
+    ctx.fillRect(W - 22, H - 14, 10, 10);
+  }
+
+  async function saveRecording(blob, s) {
+    const title = String((isGroup(s) ? s.title : charOf(s) && charOf(s).name) || 'Altalk').slice(0, 30);
+    const filename = `Altalk-${title}`;
+    try {
+      const res = await fetch(`${RECORD_ENDPOINT}?name=${encodeURIComponent(filename)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'video/webm' },
+        body: blob
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      toast(`录像已保存到桌面：${data.path}`);
+    } catch (err) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${filename}.webm`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      toast('录像已下载；保存到桌面需要先启动 AI 代理。');
+    }
+  }
+
+  function stopRecording(save, redraw) {
+    const rec = state.recording;
+    if (!rec) {
+      state.replay = null;
+      if (redraw) {
+        const s = activeSession();
+        if (s) renderChat(s, $('#detailPane'));
+      }
+      return;
+    }
+    state.recording = null;
+    state.replay = null;
+    if (rec.timer) clearInterval(rec.timer);
+    if (rec.raf) cancelAnimationFrame(rec.raf);
+    rec.save = Boolean(save);
+    if (rec.recorder && rec.recorder.state !== 'inactive') {
+      rec.recorder.stop();
+    } else if (rec.chunks && rec.chunks.length) {
+      saveRecording(new Blob(rec.chunks, { type: 'video/webm' }), rec.session);
+    }
+    if (redraw) {
+      const s = activeSession();
+      if (s) renderChat(s, $('#detailPane'));
+    }
+  }
+
+  function stopReplay(redraw) {
+    if (state.recording) {
+      stopRecording(true, redraw);
+      return;
+    }
+    if (state.replay && state.replay.timer) clearInterval(state.replay.timer);
+    state.replay = null;
+    if (redraw) {
+      const s = activeSession();
+      if (s) renderChat(s, $('#detailPane'));
+    }
+  }
+
+  async function startRecording(s, interval) {
+    if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) {
+      toast('当前浏览器不支持 Canvas 录制。');
+      return;
+    }
+    if (!s.messages.length) {
+      toast('当前对话还没有内容可录制。');
+      return;
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = RECORD_W;
+    canvas.height = RECORD_H;
+    const ctx = canvas.getContext('2d');
+    const headChar = isGroup(s) ? membersOf(s)[0] : charOf(s);
+    const people = [headChar, ...membersOf(s), ...s.messages.map((m) => senderOf(m, s))].filter(Boolean);
+    await Promise.all([...new Set(people)].map(async (c) => { c._recordImg = await recordImage(c.img); }));
+    if (headChar) headChar._recordImg = await recordImage(headChar.img);
+
+    const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((x) =>
+      window.MediaRecorder.isTypeSupported(x)
+    ) || 'video/webm';
+    const chunks = [];
+    let recorder;
+    try {
+      const stream = canvas.captureStream(30);
+      recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4000000 });
+      recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: 'video/webm' });
+        if (rec.save && blob.size) saveRecording(blob, rec.session);
+      };
+      recorder.start(1000);
+    } catch (err) {
+      toast('无法启动视频录制：' + err.message);
+      return;
+    }
+
+    const rec = {
+      id: s.id,
+      session: s,
+      canvas,
+      ctx,
+      recorder,
+      chunks,
+      timer: null,
+      raf: 0,
+      save: true
+    };
+    state.recording = rec;
+    state.replay = { id: s.id, count: 0, interval, timer: null };
+    const loop = () => {
+      if (state.recording !== rec) return;
+      drawRecordFrame(ctx, s, state.replay ? state.replay.count : 0);
+      rec.raf = requestAnimationFrame(loop);
+    };
+    loop();
+    renderChat(s, $('#detailPane'));
+    toast(`开始录制：每 ${interval}ms 一条，停止后保存到桌面。`);
+    rec.timer = setInterval(() => {
+      if (state.recording !== rec || !state.replay) return;
+      state.replay.count = Math.min(s.messages.length, state.replay.count + 1);
+      renderMessages();
+      if (state.replay.count >= s.messages.length) {
+        clearInterval(rec.timer);
+        rec.timer = null;
+        setTimeout(() => {
+          if (state.recording === rec) stopRecording(true, true);
+        }, 700);
+      }
+    }, interval);
+  }
+
+  function toggleReplay() {
+    const s = activeSession();
+    if (!s) return;
+    if (state.recording) {
+      stopRecording(true, true);
+      return;
+    }
+    const input = $('#replayInterval');
+    const value = Number(input && input.value);
+    const interval = Number.isFinite(value) && value >= 300 && value <= 10000 ? Math.round(value) : state.replayInterval;
+    state.replayInterval = interval;
+    try {
+      localStorage.setItem('altalk.replay.v2', String(interval));
+    } catch (e) {
+      /* ignore */
+    }
+    startRecording(s, interval).catch((err) => {
+      state.recording = null;
+      state.replay = null;
+      const cur = activeSession();
+      if (cur) renderChat(cur, $('#detailPane'));
+      toast('录制失败：' + err.message);
+    });
+  }
+
+  /* ---------------- row update ---------------- */
+  function updateChatRow(s) {
+    const row = document.querySelector(`.chat-row[data-id="${s.id}"]`);
+    if (!row) return;
+    const preview = row.querySelector('.row-preview');
+    if (preview) preview.textContent = s.preview || previewText(s);
+    const time = row.querySelector('.row-time');
+    if (time) {
+      time.innerHTML = (s.pinned ? icon('i-pin') : '') + esc(s.time || '');
+    }
+    const bot = row.querySelector('.row-bot');
+    let badge = row.querySelector('.badge');
+    if (s.unread > 0) {
+      if (!badge) {
+        badge = document.createElement('span');
+        badge.className = 'badge';
+        bot.appendChild(badge);
+      }
+      badge.textContent = s.unread > 99 ? '99+' : String(s.unread);
+    } else if (badge) {
+      badge.remove();
+    }
+  }
+
+  /* ---------------- navigation ---------------- */
+  function setTab(tab) {
+    clearToast();
+    if (!TABS.some((t) => t.id === tab)) return;
+    if (state.replay) stopReplay(false);
+    state.tab = tab;
+    state.query = '';
+    state.mobileChat = false;
+    closeMenus();
+    save();
+    renderAll();
+  }
+
+  function openChat(id, keepTab) {
+    const s = state.sessions.find((x) => x.id === id);
+    if (!s) return;
+    clearToast();
+    if (state.replay) stopReplay(false);
+    state.activeId = id;
+    state.infoId = s.kind === 'group' ? s.id : null;
+    state.speaker = 'me';
+    state.tab = s.kind === 'private' ? 'discover' : 'private';
+    state.mobileChat = true;
+    state.menu = null;
+    s.unread = 0;
+    save();
+    renderAll();
+  }
+
+  function openChar(charId, keepTab) {
+    let s = sessionOfChar(charId);
+    if (!s) {
+      const c = CHAR_MAP[charId];
+      if (!c) return;
+      if (c.ai === false) {
+        toast(`${c.name} 暂未接入 AI，敬请期待。`);
+        return;
+      }
+      s = {
+        id: 's-' + uid(),
+        kind: 'private',
+        char: charId,
+        members: [charId],
+        title: c.name,
+        pinned: false,
+        unread: 0,
+        time: '刚刚',
+        preview: '开始新的对话',
+        messages: []
+      };
+      insertSession(s);
+    }
+    state.tab = 'discover';
+    openChat(s.id, true);
+  }
+
+  function closeMobileChat() {
+    if (state.replay) stopReplay(true);
+    state.mobileChat = false;
+    $('#app').classList.remove('chat-open');
+  }
+
+  /* ---------------- modals ---------------- */
+  function openPicker() {
+    state.modal = 'picker';
+    state.pickerGame = state.filter === 'all' ? 'all' : state.filter;
+    state.pickerQuery = '';
+    renderOverlay();
+    setTimeout(() => $('#pickerSearch') && $('#pickerSearch').focus(), 40);
+  }
+
+  function openAbout() {
+    state.modal = 'about';
+    renderOverlay();
+  }
+
+  function closeModal() {
+    state.modal = null;
+    state.pickerQuery = '';
+    $('#overlayRoot').innerHTML = '';
+  }
+
+  function renderOverlay() {
+    const root = $('#overlayRoot');
+    if (!state.modal) {
+      root.innerHTML = '';
+      return;
+    }
+    if (state.modal === 'picker') {
+      root.innerHTML = `
+        <div class="overlay" data-action="overlay-close">
+          <div class="modal" role="dialog" aria-modal="true" aria-label="新建对话">
+            <div class="modal-head">
+              <div>
+                <div class="modal-title">新建对话</div>
+                <div class="modal-sub">从 ${CHARACTERS.length} 位角色中选择一位</div>
+              </div>
+              <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
+            </div>
+            <label class="modal-search">
+              ${icon('i-search')}
+              <input id="pickerSearch" type="text" placeholder="搜索角色、阵营或作品" autocomplete="off" spellcheck="false">
+            </label>
+            <div class="picker-tabs" id="pickerTabs"></div>
+            <div class="modal-body"><div class="picker-grid" id="pickerGrid"></div></div>
+          </div>
+        </div>`;
+      renderPickerTabs();
+      renderPickerGrid();
+      const input = $('#pickerSearch');
+      if (input) {
+        input.value = state.pickerQuery;
+        input.addEventListener('input', () => {
+          state.pickerQuery = input.value;
+          renderPickerGrid();
+        });
+      }
+      return;
+    }
+
+    if (state.modal === 'rename') {
+      root.innerHTML = `
+        <div class="overlay" data-action="overlay-close">
+          <div class="modal small rename-modal" role="dialog" aria-modal="true" aria-label="修改名字">
+            <div class="modal-head">
+              <div>
+                <div class="modal-title">修改名字</div>
+                <div class="modal-sub">Altalk 里显示的名字</div>
+              </div>
+              <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
+            </div>
+            <div class="modal-body rename-body">
+              <label class="rename-field" for="renameInput">
+                <span>名字</span>
+                <input id="renameInput" type="text" maxlength="12" value="${esc(state.profileName)}" autocomplete="off" spellcheck="false" placeholder="输入名字">
+              </label>
+              <div class="rename-modes" role="group" aria-label="保存方式">
+                <button type="button" class="rename-mode ${state.renameSync ? 'active' : ''}" data-action="rename-mode" data-sync="1" aria-pressed="${state.renameSync}">
+                  <span class="mode-check">${icon('i-check')}</span>
+                  <span class="mode-copy"><strong>同步到 CHRS</strong><small>同时更新 CHRS 账号名</small></span>
+                </button>
+                <button type="button" class="rename-mode ${state.renameSync ? '' : 'active'}" data-action="rename-mode" data-sync="0" aria-pressed="${!state.renameSync}">
+                  <span class="mode-check">${icon('i-check')}</span>
+                  <span class="mode-copy"><strong>仅本地</strong><small>只改这台浏览器</small></span>
+                </button>
+              </div>
+              <div class="rename-hint" id="renameModeHint"></div>
+              <div class="rename-error" id="renameError" hidden></div>
+            </div>
+            <div class="rename-actions">
+              <button type="button" class="rename-cancel" data-action="close-modal">取消</button>
+              <button type="button" class="rename-save" id="renameSave" data-action="rename-save">保存并同步</button>
+            </div>
+          </div>
+        </div>`;
+      const input = $('#renameInput');
+      if (input) {
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            saveRename();
+          }
+        });
+      }
+      updateRenameMode();
+      return;
+    }
+
+    if (state.modal === 'group-info') {
+      const info = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+      if (!info || !isGroup(info)) {
+        closeModal();
+        return;
+      }
+      const people = membersOf(info);
+      const rows = people
+        .map((m) => {
+          const role = groupRole(info, m.id);
+          return `<div class="member-row">
+            ${avatarHTML(m, 'av-36')}
+            <div class="member-copy"><b>${esc(m.name)}</b><small>${esc(m.tag)}</small></div>
+            ${groupRoleBadge(info, m.id)}
+            ${groupCanManage(info) && role !== 'owner' ? `<div class="member-actions">
+              <button type="button" class="mini-btn" data-action="toggle-admin" data-id="${esc(m.id)}">${role === 'admin' ? '取消管理员' : '设为管理员'}</button>
+              <button type="button" class="mini-btn danger" data-action="kick-member" data-id="${esc(m.id)}">移出群聊</button>
+            </div>` : ''}
+          </div>`;
+        })
+        .join('');
+      root.innerHTML = `
+        <div class="overlay" data-action="overlay-close">
+          <div class="modal group-info-modal" role="dialog" aria-modal="true" aria-label="群成员与身份">
+            <div class="modal-head">
+              <div>
+                <div class="modal-title">群成员与身份</div>
+                <div class="modal-sub">${esc(info.title)} · ${groupPeopleCount(info)} 位成员</div>
+              </div>
+              <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
+            </div>
+            <div class="modal-body member-body">
+              <div class="member-row me-row">
+                <span class="avatar av-36 me-avatar"><span class="initial">${esc(profileInitial())}</span></span>
+                <div class="member-copy"><b>${esc(state.profileName)}</b><small>你 · 创作者</small></div>
+                ${groupRoleBadge(info, 'me')}
+              </div>
+              ${rows}
+              <div class="member-note">${icon('i-info')}你是群聊创作者，可以修改群名、设置管理员和移出成员；群主是角色身份，所有操作会以群主的名义生成一条系统提示，不会发送给 AI。</div>
+            </div>
+            <div class="group-info-actions">
+              <button type="button" class="rename-cancel" data-action="rename-group">修改群名</button>
+              <button type="button" class="rename-save" data-action="close-modal">完成</button>
+            </div>
+          </div>
+        </div>`;
+      return;
+    }
+
+    if (state.modal === 'group-rename') {
+      const info = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+      if (!info || !isGroup(info)) {
+        closeModal();
+        return;
+      }
+      root.innerHTML = `
+        <div class="overlay" data-action="overlay-close">
+          <div class="modal small rename-modal" role="dialog" aria-modal="true" aria-label="修改群名">
+            <div class="modal-head">
+              <div>
+                <div class="modal-title">修改群名</div>
+                <div class="modal-sub">当前：${esc(info.title)}</div>
+              </div>
+              <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
+            </div>
+            <div class="modal-body rename-body">
+              <label class="rename-field" for="groupRenameInput">
+                <span>群聊名称</span>
+                <input id="groupRenameInput" type="text" maxlength="24" value="${esc(state.groupRenameValue)}" autocomplete="off" spellcheck="false" placeholder="输入群聊名称">
+              </label>
+              <div class="rename-hint">改名后会生成一条系统提示，原有对话不受影响。</div>
+              <div class="rename-error" id="groupRenameError" hidden></div>
+            </div>
+            <div class="rename-actions">
+              <button type="button" class="rename-cancel" data-action="close-modal">取消</button>
+              <button type="button" class="rename-save" data-action="save-group-name">保存群名</button>
+            </div>
+          </div>
+        </div>`;
+      const input = $('#groupRenameInput');
+      if (input) {
+        input.focus();
+        input.select();
+        input.addEventListener('input', () => {
+          state.groupRenameValue = input.value;
+        });
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            saveGroupName();
+          }
+        });
+      }
+      return;
+    }
+
+    if (state.modal === 'delete-msg') {
+      const session = activeSession();
+      const message = session && session.messages.find((m) => m.id === state.deleteMsgId);
+      if (!session || !message) {
+        closeModal();
+        return;
+      }
+      const isStory = message.kind === 'story';
+      const isChoice = message.kind === 'choice';
+      root.innerHTML = `
+        <div class="overlay" data-action="overlay-close">
+          <div class="modal small danger-modal" role="dialog" aria-modal="true" aria-label="删除消息确认">
+            <div class="danger-head">
+              <div class="danger-icon">${icon('i-trash')}</div>
+              <div>
+                <div class="modal-title">${isStory ? '删除这段羁绊剧情？' : isChoice ? '删除这条回复选项？' : '删除这条消息？'}</div>
+                <div class="modal-sub">删除后无法恢复，也不会影响其他消息。</div>
+              </div>
+              <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
+            </div>
+            <div class="danger-preview">${esc(messageDeleteSummary(message))}</div>
+            <div class="danger-hint">${isStory ? '羁绊卡片会从对话里移除，角色本身不会删除。' : isChoice ? '这条回复选项会从对话里移除，已经选过的回复不受影响。' : '这条消息会从对话里移除，角色和聊天记录仍然保留。'}</div>
+            <div class="rename-actions danger-actions">
+              <button type="button" class="rename-cancel" data-action="close-modal">取消</button>
+              <button type="button" class="danger-confirm" data-action="confirm-delete-msg">删除</button>
+            </div>
+          </div>
+        </div>`;
+      const cancel = root.querySelector('.danger-actions .rename-cancel');
+      if (cancel) cancel.focus();
+      return;
+    }
+
+    if (state.modal === 'edit-msg') {
+      const session = activeSession();
+      const message = session && session.messages.find((m) => m.id === state.editMsgId);
+      if (!session || !message) {
+        closeModal();
+        return;
+      }
+      const story = message.kind === 'story';
+      const choice = message.kind === 'choice';
+      const sender = senderOf(message, session);
+      root.innerHTML = `
+        <div class="overlay" data-action="overlay-close">
+          <div class="modal small edit-msg-modal" role="dialog" aria-modal="true" aria-label="修改对话文字">
+            <div class="modal-head">
+              <div>
+                <div class="modal-title">${story ? '修改剧情文字' : choice ? '修改回复选项' : '修改对话文字'}</div>
+                <div class="modal-sub">${esc(sender ? sender.name : state.profileName)}${message.time ? ' · ' + esc(message.time) : ''} · 只改文字，不改发送者和时间</div>
+              </div>
+              <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
+            </div>
+            <div class="modal-body rename-body">
+              <label class="rename-field" for="editMsgInput">
+                <span>${story ? '剧情标题' : choice ? '回复选项（每行一个）' : '消息内容'}</span>
+                <textarea id="editMsgInput" rows="5" maxlength="800" placeholder="输入新的文字">${esc(state.editMsgText)}</textarea>
+              </label>
+              <div class="rename-hint">${choice ? '每行一个选项，至少保留 2 个；保存后原选项会被替换。' : '这是二创工具，文字可以随时改；保存后对话里的原文会被替换。'}</div>
+              <div class="rename-error" id="editMsgError" hidden>${esc(state.editMsgError)}</div>
+            </div>
+            <div class="rename-actions">
+              <button type="button" class="rename-cancel" data-action="close-modal">取消</button>
+              <button type="button" class="rename-save" data-action="save-edit">保存文字</button>
+            </div>
+          </div>
+        </div>`;
+      const input = $('#editMsgInput');
+      if (input) {
+        input.focus();
+        input.select();
+        input.addEventListener('input', () => {
+          state.editMsgText = input.value;
+        });
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            saveMessageEdit();
+          }
+        });
+      }
+      return;
+    }
+
+    if (state.modal === 'group') {
+      root.innerHTML = `
+        <div class="overlay" data-action="overlay-close">
+          <div class="modal group-modal" role="dialog" aria-modal="true" aria-label="新建群聊">
+            <div class="modal-head">
+              <div>
+                <div class="modal-title">新建群聊</div>
+                <div class="modal-sub">选择至少 2 位角色。群聊里没有 AI，所有台词都手动发送。</div>
+              </div>
+              <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
+            </div>
+            <label class="modal-search">
+              ${icon('i-search')}
+              <input id="groupSearch" type="text" placeholder="搜索角色、阵营或作品" autocomplete="off" spellcheck="false">
+            </label>
+            <div class="picker-tabs" id="groupTabs"></div>
+            <div class="modal-body group-body">
+              <label class="group-name-field" for="groupName">
+                <span>群聊名称 <em>可留空</em></span>
+                <input id="groupName" type="text" maxlength="24" placeholder="例如：往生堂今晚吃什么" autocomplete="off" spellcheck="false" value="${esc(state.groupName)}">
+              </label>
+              <div class="picker-grid" id="groupGrid"></div>
+            </div>
+            <div class="group-foot">
+              <span class="group-count" id="groupCount"></span>
+              <div class="group-foot-actions">
+                <span class="group-error" id="groupError" hidden></span>
+                <button type="button" class="rename-cancel" data-action="close-modal">取消</button>
+                <button type="button" class="group-create" id="groupCreate" data-action="group-create">创建群聊</button>
+              </div>
+            </div>
+          </div>
+        </div>`;
+      renderGroupTabs();
+      const search = $('#groupSearch');
+      if (search) {
+        search.value = state.groupQuery;
+        search.addEventListener('input', () => {
+          state.groupQuery = search.value;
+          renderGroupGrid();
+        });
+      }
+      const name = $('#groupName');
+      if (name) {
+        name.addEventListener('input', () => {
+          state.groupName = name.value;
+        });
+        name.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            createGroup();
+          }
+        });
+      }
+      renderGroupGrid();
+      return;
+    }
+
+    if (state.modal === 'ai') {
+      root.innerHTML = `
+        <div class="overlay" data-action="overlay-close">
+          <div class="modal small ai-modal" role="dialog" aria-modal="true" aria-label="AI 接口设置">
+            <div class="modal-head">
+              <div>
+                <div class="modal-title">AI 接口</div>
+                <div class="modal-sub">私聊回复走这个接口。群聊永远不会调用 AI。</div>
+              </div>
+              <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
+            </div>
+            <div class="modal-body ai-body">
+              <label class="rename-field" for="aiPreset">
+                <span>服务商</span>
+                <select id="aiPreset">
+                  <option value="deepseek">DeepSeek</option>
+                  <option value="agnes">Agnes</option>
+                  <option value="openai">OpenAI</option>
+                  <option value="custom">自定义</option>
+                </select>
+              </label>
+              <label class="rename-field" for="aiEndpoint">
+                <span>本地代理地址</span>
+                <input id="aiEndpoint" type="url" value="${esc(state.ai.endpoint)}" placeholder="${esc(AI_DEFAULT_ENDPOINT)}" autocomplete="off" spellcheck="false">
+              </label>
+              <div class="ai-hint">默认走 <code>127.0.0.1:5190</code> 的本地代理；部署到别的机器时改成你自己的代理地址。</div>
+              <label class="rename-field" for="aiBaseUrl">
+                <span>上游 API 地址 <em>OpenAI 兼容</em></span>
+                <input id="aiBaseUrl" type="url" value="${esc(state.ai.baseUrl)}" placeholder="https://api.deepseek.com" autocomplete="off" spellcheck="false">
+              </label>
+              <div class="ai-hint">填服务商的 Base URL。Agnes 可用 <code>https://apihub.agnes-ai.com/v1</code>，模型如 <code>agnes-2.5-flash</code>；其他 OpenAI 兼容服务同理。</div>
+              <label class="rename-field" for="aiKey">
+                <span>API Key <em>可选，建议放在代理里</em></span>
+                <input id="aiKey" type="password" value="${esc(state.ai.key)}" placeholder="不填则使用代理端配置的 Key" autocomplete="off" spellcheck="false">
+              </label>
+              <label class="rename-field" for="aiModel">
+                <span>模型</span>
+                <input id="aiModel" type="text" value="${esc(state.ai.model)}" placeholder="deepseek-chat" autocomplete="off" spellcheck="false">
+              </label>
+              <div class="rename-error" id="aiError" hidden></div>
+            </div>
+            <div class="rename-actions">
+              <button type="button" class="rename-cancel" data-action="close-modal">取消</button>
+              <button type="button" class="rename-save" data-action="ai-save">保存接口</button>
+            </div>
+          </div>
+        </div>`;
+      return;
+    }
+
+    // about
+    root.innerHTML = `
+      <div class="overlay" data-action="overlay-close">
+        <div class="modal small" role="dialog" aria-modal="true" aria-label="关于 Altalk">
+          <div class="modal-head">
+            <div>
+              <div class="modal-title">关于 Altalk</div>
+              <div class="modal-sub">Preview 0.4.0</div>
+            </div>
+            <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
+          </div>
+          <div class="modal-body about-body">
+            <p>Altalk 是一个多作品角色聊天与剧情创作工具。先选角色，再写对话，最后导出成可以分享的图或视频。</p>
+            <p>当前版本是 <b>0.4 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
+            <ul class="about-list">
+              ${GAMES.map((g) => `<li style="--gc:${g.color}"><span class="swatch"></span>${esc(g.name)}<b>${esc(g.source)}</b></li>`).join('')}
+            </ul>
+            <div class="disclaimer">角色形象、名称与相关设定版权归各作品及权利方所有。本项目为非官方同人工具，仅供学习交流，禁止商业使用。立绘与数据来自公开资料站，若权利方有异议会立即下架。</div>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderPickerTabs() {
+    const tabs = $('#pickerTabs');
+    if (!tabs) return;
+    tabs.innerHTML =
+      `<button class="picker-tab ${state.pickerGame === 'all' ? 'active' : ''}" data-action="picker-game" data-game="all" style="--gc:#b9bfc9"><span class="dot"></span>全部</button>` +
+      GAMES.map(
+        (g) =>
+          `<button class="picker-tab ${state.pickerGame === g.id ? 'active' : ''}" data-action="picker-game" data-game="${g.id}" style="--gc:${g.color}" title="${esc(g.name)}"><span class="dot"></span>${esc(gameLabel(g))}</button>`
+      ).join('');
+  }
+
+  function renderPickerGrid() {
+    const grid = $('#pickerGrid');
+    if (!grid) return;
+    const q = state.pickerQuery.trim().toLowerCase();
+    const list = CHARACTERS.filter((c) => {
+      if (state.pickerGame !== 'all' && c.game !== state.pickerGame) return false;
+      if (!q) return true;
+      const g = GAME_MAP[c.game];
+      return [c.name, c.tag, g.name, g.en].some((v) => String(v).toLowerCase().includes(q));
+    });
+    if (!list.length) {
+      grid.innerHTML = `<div class="picker-empty" style="grid-column:1/-1">没有找到角色，换个关键词试试。</div>`;
+      return;
+    }
+    grid.innerHTML = list
+      .map((c) => {
+        const existing = !!sessionOfChar(c.id);
+        return `<button class="pick-item" data-action="pick-char" data-char="${c.id}">
+          ${existing ? '<span class="pick-existing" title="已有对话"></span>' : ''}
+          ${avatarHTML(c, '')}
+          <span class="pick-name">${esc(c.name)}</span>
+          <span class="pick-tag">${esc(c.tag)}</span>
+        </button>`;
+      })
+      .join('');
+  }
+
+  /* ---------------- menus / toast ---------------- */
+  function closeMenus() {
+    state.menu = null;
+    $$('.pop.open').forEach((el) => el.classList.remove('open'));
+  }
+
+  function toggleMenu(name) {
+    const wasOpen = state.menu === name;
+    closeMenus();
+    if (wasOpen) return;
+    state.menu = name;
+    const map = { emoji: '#emojiPop', chat: '#chatMenu' };
+    const el = $(map[name]);
+    if (el) el.classList.add('open');
+  }
+
+  function clearToast() {
+    const root = $('#toastRoot');
+    if (root) root.innerHTML = '';
+    window.clearTimeout(toastTimer);
+    toastTimer = null;
+  }
+
+  function toast(msg) {
+    const root = $('#toastRoot');
+    root.innerHTML = '';
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.textContent = msg;
+    root.appendChild(el);
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => {
+      el.style.transition = 'opacity .2s ease';
+      el.style.opacity = '0';
+      window.setTimeout(() => el.remove(), 240);
+    }, 2200);
+  }
+
+  /* ---------------- pages ---------------- */
+  function discoverPageHTML() {
+    return `<div class="page-pane"><div class="page-inner">
+      <span class="kicker">Roadmap</span>
+      <h2>从一句梗，到一条 em>可播放的剧情</em></h2>
+      <p class="lede">Altalk 不想只做一个截图工具。写、演、导出会是同一条流水线：角色库负责「谁」，编辑器负责「说什么」，播放器与导出负责「怎么被看到」。</p>
+      <div class="steps">
+        <div class="step"><b><i>1</i>·</b><p>多游戏角色库、差分头像、贴图与羁绊剧情卡，像聊天一样把分镜写出来。</p></div>
+        <div class="step"><b><i>2</i>·</b><p>按时间轴回放：打字、停顿、选项、转场，让对话自己动起来。</p></div>
+        <div class="step"><b><i>3</i>导出</b><p>长图、切分图、竖屏视频与 GIF，适配动态、小红书与短视频平台。</p></div>
+      </div>
+      <div class="hr"></div>
+      <p class="sub-title">已接入的数据源</p>
+      <div class="source-grid">
+        ${GAMES.map(
+          (g) => `<div class="source-card">
+            <span class="source-swatch" style="--gc:${g.color}">${esc(g.short)}</span>
+            <span class="source-meta"><b>${esc(g.name)}</b><span>${esc(g.source)}</span></span>
+          </div>`
+        ).join('')}
+      </div>
+      <div class="hr"></div>
+      <p class="sub-title">接下来</p>
+      <div class="about-block">
+        <p><b>M1 · 可编辑</b>：拖拽排序、插入、分组打断、撤销重做、多项目管理。</p>
+        <p><b>M2 · 可分享</b>：PNG 长图 / 切分、工程文件导入导出、只读播放页。</p>
+        <p><b>M3 · 可动</b>：时间轴播放器、视频 / GIF 导出、BGM 与音效。</p>
+        <p><b>M4 · 可扩展</b>：AI 剧本工坊、更多游戏数据包、桌面与移动端打包。</p>
+      </div>
+      <div class="version-row"><span class="version-dot"></span>Preview 0.4.0 · 仅本地保存</div>
+    </div></div>`;
+  }
+
+  function mePageHTML() {
+    return `<div class="page-pane"><div class="page-inner">
+      <span class="kicker">About</span>
+      <h2>一个创作者，<em>多个世界</em></h2>
+      <p class="lede">Altalk 把不同作品里的角色放进同一个聊天壳里。你不需要在几个 App 之间来回切换——在这里，你可以是任何身份，写下他们的对话。</p>
+      <div class="steps">
+        <div class="step"><b><i>${GAMES.length}</i>个圈子</b><p>蔚蓝档案、原神、星穹铁道、FGO、明日方舟、Vocaloid、MC、PJSK 与热门番剧。</p></div>
+        <div class="step"><b><i>${CHARACTERS.length}</i>位角色</b><p>统一的名字、阵营与立绘索引，搜索和筛选跨作品生效。</p></div>
+        <div class="step"><b><i>0</i>条上传</b><p>所有对话只存在本机浏览器，没有账号，也不会上传。</p></div>
+      </div>
+      <div class="hr"></div>
+      <p class="sub-title">数据与素材</p>
+      <div class="about-block">
+        <p>立绘与角色数据来自公开资料站：Kivo / BlueArcbox（蔚蓝档案）、Enka Network（原神）、StarRailRes（星穹铁道）、Atlas Academy（FGO）、Aceship（明日方舟）、AniList / Kitsu（Vocaloid 与番剧）、SEGA 官方素材（PJSK）、mc-heads / Minotar（MC）。</p>
+        <p>角色形象、名称与相关设定版权归各作品及权利方所有。Altalk 是非官方同人工具，仅供学习交流，禁止商业使用。</p>
+        <p>当前是 <b>0.4 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
+      </div>
+      <div class="pill-row">
+        <span class="pill">Vanilla JS</span>
+        <span class="pill">No build step</span>
+        <span class="pill">Local-first</span>
+        <span class="pill">Blueaka</span>
+      </div>
+      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.4.0 · 2026.12</div>
+    </div></div>`;
+  }
+
+  /* ---------------- auth ---------------- */
+  function authLogo() {
+    return `<span class="brand-mark"><svg viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="10" fill="url(#authBrandGrad)"/>
+      <path d="M9 9.5h14a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-6.2L12 26v-3.5H9a3 3 0 0 1-3-3v-7a3 3 0 0 1 3-3Z" fill="#fff"/>
+      <circle cx="12.6" cy="16" r="1.35" fill="#8E7CF0"/>
+      <circle cx="16.5" cy="16" r="1.35" fill="#8E7CF0"/>
+      <circle cx="20.4" cy="16" r="1.35" fill="#8E7CF0"/>
+    </svg></span>`;
+  }
+
+  function loginFields() {
+    return `
+      <label class="auth-field">
+        <span class="auth-label">邮箱</span>
+        <span class="auth-input">${icon('i-mail')}<input id="loginEmail" name="email" type="email" value="${esc(authState.email)}" placeholder="you@example.com" autocomplete="email" spellcheck="false"></span>
+      </label>
+      <label class="auth-field">
+        <span class="auth-label">密码</span>
+        <span class="auth-input">${icon('i-lock')}<input id="loginPassword" name="password" type="password" placeholder="输入密码" autocomplete="current-password"><button class="auth-eye" type="button" data-auth="eye" data-target="loginPassword" aria-label="显示密码">${icon('i-eye')}</button></span>
+      </label>
+      <div class="auth-row">
+        <label class="auth-check"><input type="checkbox" name="remember" checked><span>保持登录</span></label>
+        <button class="auth-link" type="button" data-auth="forgot">忘记密码？</button>
+      </div>
+      <button class="auth-submit" type="submit" id="authSubmit" data-label="登录"><span class="auth-submit-label">登录</span>${icon('i-arrow-right')}</button>`;
+  }
+
+  function registerFields() {
+    return `
+      <label class="auth-field">
+        <span class="auth-label">昵称</span>
+        <span class="auth-input">${icon('i-user')}<input id="regName" name="name" type="text" value="${esc(authState.name)}" placeholder="别人怎么称呼你" autocomplete="nickname" maxlength="20"></span>
+      </label>
+      <label class="auth-field">
+        <span class="auth-label">邮箱</span>
+        <span class="auth-input">${icon('i-mail')}<input id="regEmail" name="email" type="email" value="${esc(authState.email)}" placeholder="you@example.com" autocomplete="email" spellcheck="false"></span>
+      </label>
+      <label class="auth-field">
+        <span class="auth-label">邮箱验证码</span>
+        <span class="auth-code-row">
+          <span class="auth-input">${icon('i-mail')}<input id="regCode" name="code" type="text" inputmode="numeric" maxlength="6" placeholder="6 位验证码" autocomplete="one-time-code"></span>
+          <button class="auth-code-btn" type="button" data-auth="send-code" id="sendCodeBtn">发送验证码</button>
+        </span>
+      </label>
+      <div class="auth-code-hint" id="codeHint" hidden>演示验证码：<b>${DEMO_CODE}</b>（正式版会发送到邮箱）</div>
+      <label class="auth-field">
+        <span class="auth-label">密码</span>
+        <span class="auth-input">${icon('i-lock')}<input id="regPassword" name="password" type="password" placeholder="至少 8 位，包含字母和数字" autocomplete="new-password"><button class="auth-eye" type="button" data-auth="eye" data-target="regPassword" aria-label="显示密码">${icon('i-eye')}</button></span>
+      </label>
+      <div class="auth-rules" id="pwRules">
+        <span class="auth-rule" data-rule="len">至少 8 位</span>
+        <span class="auth-rule" data-rule="mix">包含字母和数字</span>
+      </div>
+      <label class="auth-field" style="margin-top:13px">
+        <span class="auth-label">确认密码</span>
+        <span class="auth-input">${icon('i-lock')}<input id="regConfirm" name="confirm" type="password" placeholder="再输入一次密码" autocomplete="new-password"><button class="auth-eye" type="button" data-auth="eye" data-target="regConfirm" aria-label="显示密码">${icon('i-eye')}</button></span>
+      </label>
+      <label class="auth-agree"><input type="checkbox" name="agree"><span>我已阅读并同意 <a href="#" data-auth="terms">使用条款</a> 和 <a href="#" data-auth="privacy">隐私政策</a></span></label>
+      <button class="auth-submit" type="submit" id="authSubmit" data-label="创建账号"><span class="auth-submit-label">创建账号</span>${icon('i-arrow-right')}</button>`;
+  }
+
+  function chrsModalHTML() {
+    return `<div class="auth-overlay" data-auth="close-chrs">
+      <div class="auth-dialog" role="dialog" aria-modal="true" aria-label="使用 CHRS 账号登录">
+        <div class="auth-dialog-head">
+          <span class="chrs-mark">C</span>
+          <div>
+            <h3>使用 CHRS 账号</h3>
+            <div class="auth-dialog-sub">chrs.kai-dian.com</div>
+          </div>
+          <button class="auth-dialog-close" type="button" data-auth="close-chrs" aria-label="关闭">${icon('i-x')}</button>
+        </div>
+        <p>Altalk 会读取你在 CHRS 的昵称与头像，用来建立本地档案，不会获取你的密码。</p>
+        <div class="auth-dialog-note">CHRS 目前没有开放 OAuth 授权接口。这个预览版用「演示账号」模拟登录结果；要真正打通，需要 CHRS 提供授权入口或回调地址。</div>
+        <div class="auth-dialog-actions">
+          <button class="auth-submit" type="button" data-auth="chrs-demo"><span class="auth-submit-label">用演示账号继续</span>${icon('i-arrow-right')}</button>
+          <button class="auth-secondary" type="button" data-auth="chrs-go">${icon('i-external')}前往 CHRS 登录</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function renderAuth() {
+    const root = $('#authRoot');
+    if (!root) return;
+    const faces = ['ba:hoshino', 'gi:hutao', 'hsr:march7', 'fgo:mash', 'ak:amiya']
+      .map((id, i) => {
+        const c = CHAR_MAP[id];
+        if (!c) return '';
+        const g = GAME_MAP[c.game];
+        const rot = [-6, 4, -3, 5, -4][i] || 0;
+        return `<span class="auth-face" style="--gc:${g.color};transform:rotate(${rot}deg)" title="${esc(g.name)} · ${esc(c.name)}"><img src="${c.img}" alt="${esc(c.name)}" draggable="false"></span>`;
+      })
+      .join('');
+    const more = Math.max(0, CHARACTERS.length - 5);
+    const buttonLabel = authState.loading ? '正在连接 CHRS…' : '使用 CHRS 账号登录';
+    root.innerHTML = `
+      <div class="auth-page">
+        <svg class="auth-defs" width="0" height="0" aria-hidden="true">
+          <defs>
+            <linearGradient id="authBrandGrad" x1="2" y1="0" x2="30" y2="32" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#FF8FB1"/><stop offset=".52" stop-color="#8E7CF0"/><stop offset="1" stop-color="#57B7FF"/>
+            </linearGradient>
+          </defs>
+        </svg>
+
+        <aside class="auth-visual">
+          <div class="auth-glow g1"></div>
+          <div class="auth-glow g2"></div>
+          <div class="auth-glow g3"></div>
+          <div class="auth-brand">
+            ${authLogo()}
+            <div class="auth-brand-copy"><span class="auth-brand-name">Altalk</span><span class="auth-brand-sub">多游戏剧情聊天</span></div>
+            <span class="auth-brand-tag">Preview</span>
+          </div>
+          <div class="auth-hero">
+            <span class="auth-kicker">Multi-game story studio</span>
+            <h1>多个世界，<br><em>一个对话框。</em></h1>
+            <p>从蔚蓝档案到 Vocaloid、番剧与创作者，选一个角色，写下只属于你们的对话。</p>
+            <div class="auth-collage">
+              ${faces}
+              <span class="auth-face auth-face-more">+${more}<small>位角色</small></span>
+            </div>
+            <div class="auth-features">
+              <span class="auth-feature">${GAMES.length} 个圈子</span>
+              <span class="auth-feature">${CHARACTERS.length} 位角色</span>
+              <span class="auth-feature">手动分镜</span>
+              <span class="auth-feature">本地优先</span>
+            </div>
+            <div class="auth-quote">「老师，今天也一起偷懒吧。」<span>— 星野 · 阿拜多斯</span></div>
+          </div>
+          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.4.0</span></div>
+        </aside>
+
+        <main class="auth-panel">
+          <div class="auth-mobile-brand">${authLogo()}<span>Altalk</span><span class="auth-brand-tag">Preview</span></div>
+          <div class="auth-card auth-card-chrs">
+            <div class="auth-chrs-head">
+              <span class="chrs-mark chrs-mark-lg">C</span>
+              <span class="auth-chrs-kicker">CHRS OAuth</span>
+            </div>
+            <h2 class="auth-title">用 CHRS 账号继续</h2>
+            <p class="auth-sub">Altalk 通过 CHRS 授权登录。只会读取你的昵称、头像和邮箱，不会接触密码。</p>
+            <div class="auth-error" id="authError" ${authState.error ? '' : 'hidden'}>${esc(authState.error)}</div>
+            <button class="auth-chrs auth-chrs-primary" type="button" data-auth="chrs-login" id="authSubmit" data-label="使用 CHRS 账号登录" ${authState.loading ? 'disabled' : ''}>
+              <span class="chrs-mark">C</span>
+              <span class="auth-submit-label">${buttonLabel}</span>
+              ${icon('i-external', 'ext')}
+            </button>
+            <div class="auth-chrs-meta">${icon('i-lock')}<span>授权完成后自动回到 Altalk</span><span class="auth-dot"></span><span>OAuth 2.0 · PKCE</span></div>
+            <p class="auth-terms">继续即表示你同意 <a href="#" data-auth="terms">使用条款</a> 和 <a href="#" data-auth="privacy">隐私政策</a>。<br>预览版：对话仅保存在本机；CHRS 授权用于确认身份。</p>
+          </div>
+        </main>
+      </div>`;
+  }
+
+  function showAuth(message) {
+    document.body.classList.add('auth-mode');
+    authState.loading = false;
+    authState.error = message || '';
+    authState.chrsModal = false;
+    stopAuthCodeTimer();
+    renderAuth();
+  }
+
+  function startApp(user) {
+    state.authUser = user || getAuth();
+    const override = state.nameOverride;
+    if (override && override.name && (!state.authUser || !override.uuid || override.uuid === state.authUser.uuid)) {
+      state.profileName = override.name;
+    } else {
+      if (override) state.nameOverride = null;
+      if (state.authUser && state.authUser.name) state.profileName = state.authUser.name;
+    }
+    document.body.classList.remove('auth-mode');
+    const root = $('#authRoot');
+    if (root) root.innerHTML = '';
+    save();
+    renderAll();
+    window.setTimeout(() => {
+      const box = $('#messages');
+      if (box) box.scrollTop = box.scrollHeight;
+    }, 30);
+    scheduleRefresh(state.authUser);
+  }
+
+  function scheduleRefresh(auth) {
+    if (refreshTimer) {
+      clearTimeout(refreshTimer);
+      refreshTimer = null;
+    }
+    if (!auth || !auth.refresh_token || !auth.expires_at) return;
+    const delay = Math.max(30000, Number(auth.expires_at) - Date.now() - 60000);
+    refreshTimer = window.setTimeout(async () => {
+      const current = state.authUser || getAuth();
+      if (!current) return;
+      try {
+        const next = await refreshAuth(current);
+        state.authUser = next;
+        if (next.name && !state.nameOverride) state.profileName = next.name;
+        scheduleRefresh(next);
+      } catch (e) {
+        /* keep the current session; the next reload retries or asks for login */
+      }
+    }, delay);
+  }
+
+  function completeAuth(auth) {
+    setAuth(auth);
+    state.authUser = auth;
+    state.tab = 'private';
+    state.mobileChat = false;
+    state.menu = null;
+    authState.chrsModal = false;
+    stopAuthCodeTimer();
+    startApp(auth);
+    toast('欢迎，' + auth.name);
+  }
+
+  function getAuth() {
+    try {
+      const raw = localStorage.getItem(AUTH_KEY) || sessionStorage.getItem(AUTH_KEY);
+      const u = JSON.parse(raw || 'null');
+      if (!u || u.provider !== 'chrs' || !u.access_token) return null;
+      if (u.expires_at && Date.now() >= Number(u.expires_at)) {
+        // Access token expired: keep the session if the refresh token is still valid.
+        if (u.refresh_token && u.refresh_expires_at && Date.now() < Number(u.refresh_expires_at)) return u;
+        clearAuth();
+        return null;
+      }
+      return u;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function setAuth(auth) {
+    localStorage.setItem(AUTH_KEY, JSON.stringify({ ...auth, provider: 'chrs', at: Date.now() }));
+    sessionStorage.removeItem(AUTH_KEY);
+  }
+
+  /* ---------------- CHRS OAuth client ---------------- */
+  function base64url(bytes) {
+    let binary = '';
+    bytes.forEach((b) => {
+      binary += String.fromCharCode(b);
+    });
+    return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function randomString(byteLength) {
+    const bytes = new Uint8Array(byteLength || 32);
+    window.crypto.getRandomValues(bytes);
+    return base64url(bytes);
+  }
+
+  async function sha256Base64url(value) {
+    const digest = await window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(value));
+    return base64url(new Uint8Array(digest));
+  }
+
+  async function beginChrsLogin() {
+    if (authState.loading) return;
+    authState.error = '';
+    if (!window.crypto || !window.crypto.subtle || !window.crypto.getRandomValues) {
+      setAuthError('当前浏览器不支持安全登录，请换用新版浏览器。');
+      return;
+    }
+    setAuthLoading(true, '正在跳转 CHRS…');
+    try {
+      const verifier = randomString(32);
+      const challenge = await sha256Base64url(verifier);
+      const oauthState = randomString(16);
+      sessionStorage.setItem(OAUTH_STATE_KEY, oauthState);
+      sessionStorage.setItem(OAUTH_VERIFIER_KEY, verifier);
+      const params = new URLSearchParams({
+        response_type: 'code',
+        client_id: CHRS_CLIENT_ID,
+        redirect_uri: redirectUri(),
+        state: oauthState,
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+        scope: 'profile email'
+      });
+      window.location.assign(CHRS_FRONT + '/oauth/authorize?' + params.toString());
+    } catch (e) {
+      setAuthLoading(false);
+      setAuthError('无法发起 CHRS 登录：' + (e && e.message ? e.message : '未知错误'));
+    }
+  }
+
+  async function exchangeCode(code, verifier) {
+    const res = await fetch(CHRS_API + '/oauth/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        grant_type: 'authorization_code',
+        client_id: CHRS_CLIENT_ID,
+        code,
+        redirect_uri: redirectUri(),
+        code_verifier: verifier
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error_description || data.message || 'CHRS 令牌交换失败。');
+    }
+    return data;
+  }
+
+  async function refreshAuth(auth) {
+    if (!auth || !auth.refresh_token) throw new Error('没有可用的刷新令牌。');
+    const res = await fetch(CHRS_API + '/oauth/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        grant_type: 'refresh_token',
+        client_id: CHRS_CLIENT_ID,
+        refresh_token: auth.refresh_token
+      })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error_description || data.message || 'CHRS 登录已过期。');
+    }
+    const info = await fetchChrsUser(data.access_token);
+    const next = {
+      ...auth,
+      name: info.name || auth.name,
+      email: info.email || auth.email,
+      uuid: info.uuid || info.sub || auth.uuid,
+      avatar_url: info.avatar_url || '',
+      access_token: data.access_token,
+      refresh_token: data.refresh_token || auth.refresh_token,
+      expires_at: Date.now() + (Number(data.expires_in) || 3600) * 1000,
+      refresh_expires_at: Date.now() + (Number(data.refresh_expires_in) || 0) * 1000
+    };
+    setAuth(next);
+    return next;
+  }
+
+  function revokeAuth(auth) {
+    const token = auth && (auth.refresh_token || auth.access_token);
+    if (!token) return;
+    try {
+      fetch(CHRS_API + '/oauth/revoke', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          client_id: CHRS_CLIENT_ID,
+          token,
+          token_type_hint: auth.refresh_token ? 'refresh_token' : 'access_token'
+        }),
+        keepalive: true
+      }).catch(() => {});
+    } catch (e) {
+      /* local logout must still work if CHRS is unreachable */
+    }
+  }
+
+  async function fetchChrsUser(accessToken) {
+    const res = await fetch(CHRS_API + '/oauth/userinfo', {
+      headers: { Authorization: 'Bearer ' + accessToken, Accept: 'application/json' }
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error_description || data.message || '无法读取 CHRS 用户信息。');
+    }
+    return data;
+  }
+
+  function cleanupOAuthUrl() {
+    const url = new URL(window.location.href);
+    ['code', 'state', 'error', 'error_description', 'auth'].forEach((key) => url.searchParams.delete(key));
+    const query = url.searchParams.toString();
+    window.history.replaceState({}, document.title, url.pathname + (query ? '?' + query : ''));
+  }
+
+  async function handleOAuthCallback() {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('code');
+    const error = params.get('error');
+    if (!code && !error) return false;
+
+    showAuth();
+    setAuthLoading(true, '正在完成 CHRS 登录…');
+
+    if (error) {
+      cleanupOAuthUrl();
+      showAuth(error === 'access_denied' ? '你取消了 CHRS 授权，随时可以重试。' : 'CHRS 授权失败：' + (params.get('error_description') || error));
+      return true;
+    }
+
+    const expectedState = sessionStorage.getItem(OAUTH_STATE_KEY);
+    const verifier = sessionStorage.getItem(OAUTH_VERIFIER_KEY);
+    if (!expectedState || expectedState !== params.get('state') || !verifier) {
+      cleanupOAuthUrl();
+      showAuth('登录会话已过期，请重新点击 CHRS 登录。');
+      return true;
+    }
+
+    try {
+      const token = await exchangeCode(code, verifier);
+      const info = await fetchChrsUser(token.access_token);
+      sessionStorage.removeItem(OAUTH_STATE_KEY);
+      sessionStorage.removeItem(OAUTH_VERIFIER_KEY);
+      cleanupOAuthUrl();
+      completeAuth({
+        provider: 'chrs',
+        name: info.name || 'CHRS 用户',
+        email: info.email || '',
+        uuid: info.uuid || info.sub || '',
+        avatar_url: info.avatar_url || '',
+        access_token: token.access_token,
+        refresh_token: token.refresh_token || '',
+        expires_at: Date.now() + (Number(token.expires_in) || 3600) * 1000,
+        refresh_expires_at: Date.now() + (Number(token.refresh_expires_in) || 0) * 1000
+      });
+    } catch (e) {
+      cleanupOAuthUrl();
+      showAuth((e && e.message) || 'CHRS 登录失败，请重试。');
+    }
+    return true;
+  }
+
+  function clearAuth() {
+    localStorage.removeItem(AUTH_KEY);
+    sessionStorage.removeItem(AUTH_KEY);
+  }
+
+  function getAccounts() {
+    try {
+      const list = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) || '[]');
+      return Array.isArray(list) ? list : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveAccounts(list) {
+    localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list));
+  }
+
+  const validEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+  async function hashPassword(pw) {
+    try {
+      if (window.crypto && window.crypto.subtle) {
+        const data = new TextEncoder().encode('altalk:' + pw);
+        const buf = await window.crypto.subtle.digest('SHA-256', data);
+        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+      }
+    } catch (e) {
+      /* fall through */
+    }
+    let h = 5381;
+    for (let i = 0; i < pw.length; i += 1) h = ((h << 5) + h + pw.charCodeAt(i)) >>> 0;
+    return 'f' + h.toString(16);
+  }
+
+  function setAuthError(msg) {
+    authState.error = msg || '';
+    const el = $('#authError');
+    if (el) {
+      el.textContent = authState.error;
+      el.hidden = !authState.error;
+    }
+  }
+
+  function setAuthLoading(loading, label) {
+    authState.loading = loading;
+    const btn = $('#authSubmit');
+    if (!btn) return;
+    btn.disabled = loading;
+    const text = btn.querySelector('.auth-submit-label');
+    if (text) text.textContent = loading ? label : btn.dataset.label || '继续';
+  }
+
+  function updateCodeUI() {
+    const btn = $('#sendCodeBtn');
+    if (!btn) return;
+    if (authState.countdown > 0) {
+      btn.disabled = true;
+      btn.textContent = '重新发送 ' + authState.countdown + 's';
+    } else {
+      btn.disabled = false;
+      btn.textContent = authState.codeSent ? '重新发送' : '发送验证码';
+    }
+    const hint = $('#codeHint');
+    if (hint) hint.hidden = !authState.codeSent;
+  }
+
+  function updatePasswordRules() {
+    const input = $('#regPassword');
+    if (!input) return;
+    const v = input.value;
+    const set = (rule, ok) => {
+      const el = document.querySelector(`[data-rule="${rule}"]`);
+      if (el) el.classList.toggle('pass', ok);
+    };
+    set('len', v.length >= 8);
+    set('mix', /[A-Za-z]/.test(v) && /\d/.test(v));
+  }
+
+  function stopAuthCodeTimer() {
+    if (authCodeTimer) {
+      window.clearInterval(authCodeTimer);
+      authCodeTimer = null;
+    }
+  }
+
+  function sendAuthCode() {
+    const emailInput = $('#authForm [name="email"]');
+    const email = emailInput ? emailInput.value.trim() : '';
+    if (!validEmail(email)) {
+      setAuthError('请先填写有效的邮箱地址。');
+      if (emailInput) emailInput.focus();
+      return;
+    }
+    authState.email = email;
+    authState.codeSent = true;
+    authState.countdown = 60;
+    updateCodeUI();
+    const hint = $('#codeHint');
+    if (hint) hint.hidden = false;
+    const code = $('#regCode');
+    if (code) code.focus();
+    toast('验证码已发送（演示：' + DEMO_CODE + '）');
+    stopAuthCodeTimer();
+    authCodeTimer = window.setInterval(() => {
+      authState.countdown -= 1;
+      if (authState.countdown <= 0) {
+        authState.countdown = 0;
+        stopAuthCodeTimer();
+      }
+      updateCodeUI();
+    }, 1000);
+  }
+
+  function syncAuthFields() {
+    const email = document.querySelector('#authForm [name="email"]');
+    if (email) authState.email = email.value.trim();
+    const name = document.querySelector('#authForm [name="name"]');
+    if (name) authState.name = name.value.trim();
+  }
+
+  async function doLogin(fd) {
+    const email = String(fd.get('email') || '').trim().toLowerCase();
+    const password = String(fd.get('password') || '');
+    if (!validEmail(email)) return setAuthError('请输入有效的邮箱地址。');
+    if (!password) return setAuthError('请输入密码。');
+    setAuthError('');
+    setAuthLoading(true, '登录中…');
+    await new Promise((r) => window.setTimeout(r, 420));
+    const accounts = getAccounts();
+    const acc = accounts.find((a) => a.email === email);
+    if (!acc) {
+      setAuthLoading(false);
+      return setAuthError('这个邮箱还没有注册，先创建一个账号吧。');
+    }
+    const hash = await hashPassword(password);
+    if (hash !== acc.hash) {
+      setAuthLoading(false);
+      return setAuthError('密码不正确，请重试。');
+    }
+    setAuthLoading(false);
+    completeAuth({ id: acc.id, name: acc.name, email: acc.email, provider: 'email' }, !!fd.get('remember'));
+  }
+
+  async function doRegister(fd) {
+    const name = String(fd.get('name') || '').trim();
+    const email = String(fd.get('email') || '').trim().toLowerCase();
+    const code = String(fd.get('code') || '').trim();
+    const password = String(fd.get('password') || '');
+    const confirm = String(fd.get('confirm') || '');
+    const agree = fd.get('agree');
+
+    if (name.length < 1) return setAuthError('给自己起个昵称吧。');
+    if (name.length > 20) return setAuthError('昵称最多 20 个字符。');
+    if (!validEmail(email)) return setAuthError('请输入有效的邮箱地址。');
+    if (!authState.codeSent) return setAuthError('请先点击「发送验证码」。');
+    if (code !== DEMO_CODE) return setAuthError('验证码不对。预览版的演示码是 ' + DEMO_CODE + '。');
+    if (password.length < 8) return setAuthError('密码至少需要 8 位。');
+    if (!(/[A-Za-z]/.test(password) && /\d/.test(password))) return setAuthError('密码需要同时包含字母和数字。');
+    if (password !== confirm) return setAuthError('两次输入的密码不一致。');
+    if (!agree) return setAuthError('请先阅读并同意使用条款和隐私政策。');
+
+    const accounts = getAccounts();
+    if (accounts.some((a) => a.email === email)) {
+      return setAuthError('这个邮箱已经注册过了，直接登录吧。');
+    }
+
+    setAuthError('');
+    setAuthLoading(true, '创建中…');
+    await new Promise((r) => window.setTimeout(r, 520));
+    const hash = await hashPassword(password);
+    const user = { id: 'u-' + uid(), name, email, provider: 'email' };
+    accounts.push({ ...user, hash, createdAt: Date.now() });
+    saveAccounts(accounts);
+    setAuthLoading(false);
+    completeAuth(user);
+  }
+
+  function openChrsModal() {
+    if ($('.auth-overlay')) return;
+    const page = $('.auth-page');
+    if (!page) return;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = chrsModalHTML();
+    page.appendChild(tmp.firstElementChild);
+    authState.chrsModal = true;
+  }
+
+  function closeChrsModal() {
+    const el = $('.auth-overlay');
+    if (el) el.remove();
+    authState.chrsModal = false;
+  }
+
+  function logoutApp() {
+    if (!window.confirm('退出登录？对话仍会保存在本机。')) return;
+    const auth = state.authUser || getAuth();
+    if (auth) revokeAuth(auth);
+    if (refreshTimer) {
+      clearTimeout(refreshTimer);
+      refreshTimer = null;
+    }
+    clearAuth();
+    state.authUser = null;
+    state.tab = 'private';
+    state.mobileChat = false;
+    state.menu = null;
+    closeMenus();
+    authState.error = '';
+    authState.loading = false;
+    authState.chrsModal = false;
+    stopAuthCodeTimer();
+    save();
+    showAuth();
+  }
+
+  function onAuthClick(e) {
+    if (!document.body.classList.contains('auth-mode')) return;
+    const el = e.target.closest('[data-auth]');
+    if (!el) return;
+    const action = el.dataset.auth;
+    if (el.tagName === 'A') e.preventDefault();
+    switch (action) {
+      case 'chrs-login':
+        beginChrsLogin();
+        break;
+      case 'terms':
+      case 'privacy':
+        toast('条款与隐私页面还在整理，当前只做本地登录测试。');
+        break;
+      default:
+        break;
+    }
+  }
+
+  /* ---------------- events ---------------- */
+  function openRename() {
+    state.modal = 'rename';
+    state.renameSync = true;
+    state.renameSaving = false;
+    state.renameError = '';
+    renderOverlay();
+    setTimeout(() => {
+      const input = $('#renameInput');
+      if (input) {
+        input.focus();
+        input.select();
+      }
+    }, 45);
+  }
+
+  function updateRenameMode() {
+    $$('.rename-mode').forEach((btn) => {
+      const active = (btn.dataset.sync === '1') === state.renameSync;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    });
+    const hint = $('#renameModeHint');
+    if (hint) {
+      hint.textContent = state.renameSync
+        ? '保存后会同时修改 CHRS 账号名；换设备或重新登录，仍是这个名字。'
+        : '只改这台浏览器的显示名；CHRS 账号名不变，清除站点数据后会恢复。';
+    }
+    const save = $('#renameSave');
+    if (save && !state.renameSaving) save.textContent = state.renameSync ? '保存并同步' : '仅保存本地';
+  }
+
+  function setRenameError(message) {
+    state.renameError = message || '';
+    const el = $('#renameError');
+    if (el) {
+      el.textContent = state.renameError;
+      el.hidden = !state.renameError;
+    }
+  }
+
+  function setRenameBusy(busy) {
+    state.renameSaving = !!busy;
+    const save = $('#renameSave');
+    if (save) {
+      save.disabled = !!busy;
+      save.textContent = busy ? '保存中…' : state.renameSync ? '保存并同步' : '仅保存本地';
+    }
+    const input = $('#renameInput');
+    if (input) input.disabled = !!busy;
+  }
+
+  async function saveRename() {
+    if (state.renameSaving) return;
+    const input = $('#renameInput');
+    if (!input) return;
+    const name = String(input.value || '').trim().slice(0, 12);
+    if (!name) {
+      setRenameError('名字不能为空');
+      input.focus();
+      return;
+    }
+
+    const auth = state.authUser || getAuth();
+
+    // 仅本地：只改这台浏览器的显示名，不碰 CHRS 账号。
+    if (!state.renameSync) {
+      state.profileName = name;
+      state.nameOverride = { uuid: auth && auth.uuid ? auth.uuid : '', name };
+      setRenameBusy(false);
+      closeModal();
+      save();
+      renderAll();
+      toast('名字已改为「' + name + '」（仅本地）');
+      return;
+    }
+
+    if (!auth || !auth.access_token) {
+      setRenameError('登录状态已失效，请重新登录，或选择「仅本地」。');
+      return;
+    }
+
+    setRenameError('');
+    setRenameBusy(true);
+    try {
+      let current = auth;
+      if (current.expires_at && Date.now() >= Number(current.expires_at)) {
+        current = await refreshAuth(current);
+        state.authUser = current;
+      }
+      const res = await fetch(CHRS_API + '/user/name', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: 'Bearer ' + current.access_token
+        },
+        body: JSON.stringify({ name })
+      });
+      let data = {};
+      try {
+        data = await res.json();
+      } catch (e) {
+        /* non-JSON error body */
+      }
+      if (!res.ok) {
+        const detail = (data && (data.message || data.error_description || data.error)) || 'HTTP ' + res.status;
+        throw new Error(detail);
+      }
+      const saved = (data && data.user) || {};
+      const finalName = String(saved.name || name).trim().slice(0, 12);
+      state.profileName = finalName;
+      state.nameOverride = null;
+      state.authUser = { ...current, name: finalName };
+      setAuth(state.authUser);
+      setRenameBusy(false);
+      closeModal();
+      save();
+      renderAll();
+      toast('名字已同步到 CHRS：' + finalName);
+    } catch (e) {
+      setRenameBusy(false);
+      setRenameError('保存失败：' + (e && e.message ? e.message : '请稍后重试'));
+    }
+  }
+
+  /* ---------------- 换皮浮层 ---------------- */
+  let skinPopTimer = null;
+  let skinPopHideTimer = null;
+
+  function closeSkinPop() {
+    clearTimeout(skinPopHideTimer);
+    const pop = document.getElementById('skinPop');
+    if (pop) pop.remove();
+  }
+
+  function scheduleSkinPopClose() {
+    clearTimeout(skinPopHideTimer);
+    skinPopHideTimer = setTimeout(closeSkinPop, 320);
+  }
+
+  function skinPopHTML(c) {
+    const current = skinFor(c);
+    const sets = skinSets(c);
+    return `<div class="skin-pop-head"><span>${icon('i-image')} 换皮</span><b>${esc(c.name)}</b></div>
+      <div class="skin-pop-list">
+        ${sets.map((s) => {
+          const img = s.img || c.img || '';
+          return `<button class="skin-opt ${s.id === current.id ? 'active' : ''}" data-action="pick-skin" data-char="${esc(c.id)}" data-skin="${esc(s.id)}">
+            <span class="skin-thumb" style="--gc:${gameOf(c).color};--gc-soft:${gameOf(c).soft}">
+              ${img ? `<img src="${img}" alt="" draggable="false">` : `<span>${esc(c.name.slice(0, 1))}</span>`}
+            </span>
+            <span class="skin-name">${esc(s.name)}</span>
+            ${s.id === current.id ? icon('i-check', 'skin-check') : ''}
+          </button>`;
+        }).join('')}
+      </div>`;
+  }
+
+  function showSkinPop(charId, anchor) {
+    const c = CHAR_MAP[charId];
+    if (!c || skinSets(c).length < 2) return;
+    closeSkinPop();
+    const pop = document.createElement('div');
+    pop.className = 'skin-pop';
+    pop.id = 'skinPop';
+    pop.innerHTML = skinPopHTML(c);
+    document.body.appendChild(pop);
+    const r = anchor.getBoundingClientRect();
+    const w = 236;
+    const h = pop.offsetHeight || 160;
+    const left = Math.max(10, Math.min(r.left - 8, window.innerWidth - w - 10));
+    const top = r.bottom + 10 + h > window.innerHeight ? Math.max(10, r.top - h - 10) : r.bottom + 10;
+    pop.style.left = `${left}px`;
+    pop.style.top = `${top}px`;
+    pop.addEventListener('pointerenter', () => clearTimeout(skinPopHideTimer));
+    pop.addEventListener('pointerleave', scheduleSkinPopClose);
+  }
+
+  function onSkinPointerOver(e) {
+    const avatar = e.target.closest('.msg .avatar[data-has-skin]');
+    const session = activeSession();
+    if (!avatar || !isGroup(session)) return;
+    clearTimeout(skinPopTimer);
+    clearTimeout(skinPopHideTimer);
+    const id = avatar.dataset.char;
+    skinPopTimer = setTimeout(() => {
+      if (avatar.isConnected) showSkinPop(id, avatar);
+    }, 650);
+  }
+
+  function onSkinPointerOut(e) {
+    const avatar = e.target.closest('.msg .avatar[data-has-skin]');
+    if (!avatar) return;
+    const to = e.relatedTarget;
+    if (to && to.closest && to.closest('#skinPop')) return;
+    clearTimeout(skinPopTimer);
+    if (document.getElementById('skinPop')) scheduleSkinPopClose();
+  }
+
+  function pickSkin(charId, skinId) {
+    const c = CHAR_MAP[charId];
+    if (!c) return;
+    const sets = skinSets(c);
+    const chosen = sets.find((s) => s.id === skinId) || sets[0];
+    if (!chosen) return;
+    if (chosen.id === 'default') delete state.skins[charId];
+    else state.skins[charId] = chosen.id;
+    closeSkinPop();
+    save();
+    renderAll();
+    toast(`${c.name} · ${chosen.name}`);
+  }
+
+  /* ---------------- 点击事件 ---------------- */
+  function onClick(e) {
+    const el = e.target.closest('[data-action]');
+    if (!el) return;
+    const action = el.dataset.action;
+
+    if (action === 'overlay-close') {
+      if (e.target === el) closeModal();
+      return;
+    }
+
+    switch (action) {
+      case 'home':
+        e.preventDefault();
+        setTab('private');
+        break;
+      case 'tab':
+        closeMenus();
+        setTab(el.dataset.tab);
+        break;
+      case 'filter':
+        state.filter = el.dataset.game;
+        $$('.chip').forEach((c) => c.classList.toggle('active', c.dataset.game === state.filter));
+        renderListContent();
+        break;
+      case 'private-section':
+        state.privateSection = el.dataset.section === 'contacts' ? 'contacts' : 'groups';
+        state.query = '';
+        renderListPane();
+        break;
+      case 'open-chat':
+        closeMenus();
+        openChat(el.dataset.id, true);
+        break;
+      case 'open-char':
+        closeMenus();
+        openChar(el.dataset.char, true);
+        break;
+      case 'back':
+        closeMobileChat();
+        break;
+      case 'new-chat':
+      case 'new-group':
+        openGroup();
+        break;
+      case 'pick-char':
+        closeModal();
+        openChar(el.dataset.char, false);
+        break;
+      case 'group-pick':
+        toggleGroupPick(el.dataset.char);
+        break;
+      case 'group-game':
+        state.groupGame = el.dataset.game;
+        renderGroupTabs();
+        renderGroupGrid();
+        break;
+      case 'group-create':
+        createGroup();
+        break;
+      case 'group-info':
+        openGroupInfo();
+        break;
+      case 'rename-group':
+        openGroupRename();
+        break;
+      case 'save-group-name':
+        saveGroupName();
+        break;
+      case 'toggle-admin':
+        toggleGroupAdmin(el.dataset.id);
+        break;
+      case 'kick-member':
+        kickGroupMember(el.dataset.id);
+        break;
+      case 'edit-msg':
+        editMessage(el.dataset.id);
+        break;
+      case 'delete-msg':
+        openDeleteMessage(el.dataset.id);
+        break;
+      case 'pick-skin':
+        pickSkin(el.dataset.char, el.dataset.skin);
+        break;
+      case 'confirm-delete-msg':
+        confirmDeleteMessage();
+        break;
+      case 'save-edit':
+        saveMessageEdit();
+        break;
+      case 'replay':
+        toggleReplay();
+        break;
+      case 'ai-settings':
+        closeMenus();
+        openAiSettings();
+        break;
+      case 'ai-save':
+        saveAiSettings();
+        break;
+      case 'picker-game':
+        state.pickerGame = el.dataset.game;
+        renderPickerTabs();
+        renderPickerGrid();
+        break;
+      case 'close-modal':
+        closeModal();
+        break;
+      case 'send': {
+        const input = $('#composerInput');
+        sendText(input ? input.value : state.drafts[state.activeId] || '');
+        break;
+      }
+      case 'speaker':
+        setSpeaker(el.dataset.speaker);
+        break;
+      case 'image':
+        insertImage();
+        break;
+      case 'rename':
+        openRename();
+        break;
+      case 'rename-mode':
+        state.renameSync = el.dataset.sync === '1';
+        updateRenameMode();
+        break;
+      case 'rename-save':
+        saveRename();
+        break;
+      case 'starter': {
+        const text = el.dataset.text;
+        setSpeaker('me');
+        const input = $('#composerInput');
+        if (input) {
+          input.value = text;
+          state.drafts[state.activeId] = text;
+          updateSendState();
+          input.focus();
+        }
+        sendText(text);
+        break;
+      }
+      case 'toggle-menu':
+        toggleMenu(el.dataset.menu);
+        break;
+      case 'emoji':
+        sendEmoji(el.dataset.emoji);
+        break;
+      case 'pick-option':
+        pickOption(el.dataset.msg, el.dataset.opt);
+        break;
+      case 'chat-menu':
+        toggleMenu('chat');
+        break;
+      case 'clear-chat': {
+        closeMenus();
+        const s = activeSession();
+        if (!s) break;
+        if (!window.confirm('清空这段对话的全部消息？清空后无法恢复。')) break;
+        s.messages = [];
+        s.preview = '开始新的对话';
+        s.time = '刚刚';
+        state.speaker = 'me';
+        save();
+        renderAll();
+        break;
+      }
+      case 'delete-chat': {
+        closeMenus();
+        const s = activeSession();
+        if (!s) break;
+        if (!window.confirm('删除这段对话？删除后无法恢复，确定继续？')) break;
+        state.sessions = state.sessions.filter((x) => x.id !== s.id);
+        state.activeId = state.sessions[0] ? state.sessions[0].id : null;
+        state.mobileChat = false;
+        state.speaker = 'me';
+        save();
+        renderAll();
+        break;
+      }
+      case 'export':
+        toast('图片导出将在 M2 接入：长图 / 切分 / 2x');
+        break;
+      case 'about':
+        openAbout();
+        break;
+      case 'sources':
+        openAbout();
+        break;
+      case 'reset':
+        if (!window.confirm('重置预览数据？本机保存的对话会全部清空。')) break;
+        localStorage.removeItem(STORAGE_KEY);
+        window.location.reload();
+        break;
+      case 'logout':
+        logoutApp();
+        break;
+      case 'toggle-theme':
+        state.themeFollow = !state.themeFollow;
+        save();
+        renderAll();
+        break;
+      case 'toggle-tag':
+        state.showGameTag = !state.showGameTag;
+        save();
+        renderAll();
+        break;
+      case 'soon':
+        toast('「' + (el.dataset.title || '该功能') + '」正在开发中');
+        break;
+      case 'focus-search': {
+        if (state.mobileChat) closeMobileChat();
+        if (state.tab === 'me') setTab('private');
+        window.setTimeout(() => {
+          const input = $('#searchInput');
+          if (input) input.focus();
+        }, 40);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  function onKeydown(e) {
+    if (document.body.classList.contains('auth-mode')) {
+      if (e.key === 'Escape' && authState.chrsModal) closeChrsModal();
+      return;
+    }
+    if (e.key === 'Escape') {
+      if (state.modal) closeModal();
+      else if (state.menu) closeMenus();
+      else if (state.mobileChat) closeMobileChat();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if (state.mobileChat) closeMobileChat();
+      if (state.tab === 'me') setTab('private');
+      window.setTimeout(() => {
+        const input = $('#searchInput');
+        if (input) input.focus();
+      }, 40);
+    }
+  }
+
+  function onDocPointerDown(e) {
+    if (!e.target.closest('#skinPop') && !e.target.closest('.msg .avatar')) closeSkinPop();
+    if (document.body.classList.contains('auth-mode')) return;
+    if (!state.menu) return;
+    if (e.target.closest('.pop')) return;
+    if (e.target.closest('[data-action="toggle-menu"]')) return;
+    if (e.target.closest('[data-action="chat-menu"]')) return;
+    closeMenus();
+  }
+
+  function onImgError(e) {
+    const img = e.target;
+    if (img && img.tagName === 'IMG' && img.closest('.avatar')) {
+      img.remove();
+    }
+  }
+
+  function renderAll() {
+    closeMenus();
+    const navText = $('#navMeText');
+    if (navText) navText.textContent = profileInitial();
+    const navMe = $('#navMe');
+    if (navMe) {
+      navMe.title = state.profileName;
+      navMe.setAttribute('aria-label', state.profileName);
+    }
+    renderRail();
+    renderTabbar();
+    renderListPane();
+    renderDetail();
+  }
+
+  function init() {
+    load();
+    const first = activeSession();
+    if (first) {
+      first.unread = 0;
+      save();
+    }
+    document.addEventListener('click', onClick);
+    document.addEventListener('keydown', onKeydown);
+    document.addEventListener('input', (e) => {
+      if (!e.target || e.target.id !== 'replayInterval') return;
+      const n = Number(e.target.value);
+      if (Number.isFinite(n) && n >= 300 && n <= 10000) {
+        state.replayInterval = Math.round(n);
+        try {
+          localStorage.setItem('altalk.replay.v2', String(state.replayInterval));
+        } catch (err) {
+          /* ignore */
+        }
+      }
+    });
+    document.addEventListener('click', onAuthClick);
+    document.addEventListener('pointerdown', onDocPointerDown, true);
+    document.addEventListener('pointerover', onSkinPointerOver);
+    document.addEventListener('pointerout', onSkinPointerOut);
+    document.addEventListener('error', onImgError, true);
+
+    async function boot() {
+      const handled = await handleOAuthCallback();
+      if (handled) return;
+      let auth = getAuth();
+      const forceAuth = new URLSearchParams(window.location.search).get('auth') === '1';
+      if (auth && auth.expires_at && Date.now() >= Number(auth.expires_at)) {
+        if (!auth.refresh_token) {
+          clearAuth();
+          auth = null;
+        } else {
+          try {
+            auth = await refreshAuth(auth);
+          } catch (e) {
+            clearAuth();
+            showAuth('登录已过期，请重新使用 CHRS 账号登录。');
+            return;
+          }
+        }
+      }
+      if (auth && !forceAuth) startApp(auth);
+      else showAuth();
+    }
+    boot().catch(() => showAuth('启动登录时遇到问题，请刷新重试。'));
+
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => {
+        if (document.body.classList.contains('auth-mode')) return;
+        const box = $('#messages');
+        if (box) box.scrollTop = box.scrollHeight;
+      });
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+

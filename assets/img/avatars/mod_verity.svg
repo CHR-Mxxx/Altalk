@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <radialGradient id="verity" cx="34%" cy="26%" r="78%">
+      <stop offset="0%" stop-color="#FFF2A6"/>
+      <stop offset="48%" stop-color="#F5C93B"/>
+      <stop offset="100%" stop-color="#C58B08"/>
+    </radialGradient>
+  </defs>
+  <circle cx="64" cy="62" r="52" fill="#8A5A00" opacity=".22"/>
+  <circle cx="64" cy="60" r="50" fill="url(#verity)"/>
+  <circle cx="45" cy="40" r="12" fill="#FFF7C9" opacity=".45"/>
+  <rect x="38" y="48" width="12" height="16" rx="4" fill="#1B1710"/>
+  <rect x="78" y="48" width="12" height="16" rx="4" fill="#1B1710"/>
+  <path d="M38 82c8 12 18 17 26 17s18-5 26-17" fill="none" stroke="#1B1710" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="86" cy="34" r="5" fill="#FFF9D6" opacity=".9"/>
+</svg>

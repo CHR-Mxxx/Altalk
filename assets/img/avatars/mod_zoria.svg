@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <radialGradient id="zoria" cx="38%" cy="26%" r="76%">
+      <stop offset="0%" stop-color="#4A4A5C"/>
+      <stop offset="55%" stop-color="#1B1B24"/>
+      <stop offset="100%" stop-color="#08080C"/>
+    </radialGradient>
+  </defs>
+  <circle cx="64" cy="62" r="52" fill="#000" opacity=".35"/>
+  <circle cx="64" cy="60" r="50" fill="url(#zoria)"/>
+  <path d="M30 48l34-28 34 28" fill="none" stroke="#6F7086" stroke-width="4" opacity=".7"/>
+  <rect x="38" y="48" width="12" height="14" rx="3" fill="#F4F4FA"/>
+  <rect x="78" y="48" width="12" height="14" rx="3" fill="#F4F4FA"/>
+  <path d="M36 80l12 8 12-8 12 8 12-8 12 8" fill="none" stroke="#F4F4FA" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M104 16l-14 18 6 2-10 15 16-12-5-2 7-13z" fill="#C9CBD8" opacity=".85"/>
+</svg>
