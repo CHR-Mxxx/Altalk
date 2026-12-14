@@ -1,7 +1,7 @@
 # Altalk · 多游戏角色聊天与剧情创作工具
 
 > 把不同作品里的角色放进同一个聊天壳里。群聊手动写台词，私聊让 DeepSeek / Agnes 等模型用角色口吻回复。   
-> 当前是 **0.4.4 预览版**：CHRS OAuth 登录 + 9 个圈子 / 669 位角色 + 群聊（可增删成员）+ AI 私聊 + 对话视频录制 + 本地 OpenAI 兼容代理。
+> 当前是 **0.4.5 预览版**：CHRS OAuth 登录 + 9 个圈子 / 669 位角色 + 群聊（可增删成员）+ AI 私聊 + 对话视频生成（可选头尾与 UI 风格）+ 本地 OpenAI 兼容代理。
 
 ![群聊与左上角导航](docs/screenshots/nav-groups.png)
 
@@ -50,7 +50,7 @@ node server/server.js
 
 默认监听 `http://127.0.0.1:5190`。把 DeepSeek / Agnes / OpenAI 兼容接口的 Key 填进 `server/config.json` 的 `apiKey`（从 `server/config.example.json` 复制一份），或者使用 `DEEPSEEK_API_KEY` 环境变量。前端「我 → AI 接口」里也可以临时填 URL、Key 和模型。
 
-同一个代理也负责保存录像：`POST /api/record` 会把前端生成的 `.webm` 写到桌面 `Altalk 录制` 文件夹；`GET /api/health` 会返回 `recordDir`。因此**录制视频时 5190 必须启动**。
+同一个代理也负责保存视频：`POST /api/record` 会把前端生成的 `.webm` 写到桌面 `Altalk 录制` 文件夹；`GET /api/health` 会返回 `recordDir`。因此**生成视频时 5190 必须启动**。
 
 ### 4. Altalk 静态页面
 
@@ -81,8 +81,9 @@ python -m http.server 5180 --bind 127.0.0.1
 - 添加/踢出/改名/设管理员都会按当前时间生成一条**旁白**（例如 `20:21 胡桃 将 神里绫华 拉进了群`），以显眼的米金色居中卡片显示，并立即出现在参与的两个对话里；以某个角色身份发言时，操作旁白会记在该角色名下。
 - **所有显示出来的消息和旁白都可以删除**：每条消息与旁白右上角都有垃圾桶按钮，移动端直接显示；删除前有红色二次确认，旁白的确认文案会专门提示“删除旁白”。
 - **隐藏 / 显示群主、管理员变更提示**：「群成员与身份」里有一个开关「在群里隐藏群主 / 管理员变更提示」。打开后聊天里不再显示“设为管理员 / 设为名义群主 / 收回群主”这类系统提示，只在聊天底部留一条「已隐藏 N 条群主 / 管理员变更提示 · 显示」的小胶囊；点它即可恢复显示。消息本身没有删除，群列表预览也不会露出被隐藏的提示。开关状态按群保存，刷新后仍然有效。
-- 聊天头部「录制」会把对话逐条渲染成 **WebM 视频**，默认每条 `3000ms`；间隔可以在聊天头部的输入框里改，也可以在「我 → 录制间隔」里改，范围 `300–10000`。停止后保存到桌面的 `Altalk 录制` 文件夹。
-- 录制是 1080×1350 的纯画面视频（无人声音轨）；需要本地 AI 代理 `5190` 负责落盘，代理未启动时会退回浏览器下载。
+- 聊天头部「视频」会打开「生成对话视频」窗口：选择要加入的**开头与结尾**消息、选择 **UI 风格**（`MomoTalk 经典` 游戏原版 / `Altalk 原创` 奶油纸感），再按每秒每条消息的毫秒数（默认 `3000ms`，范围 `300–10000`）从上到下逐条**淡入**播放并实时合成 **WebM 视频**。
+- 生成期间聊天里会显示进度条和百分比，按钮变为「取消」；完成后保存到桌面的 `Altalk 录制` 文件夹（文件名带 `原创` / `MomoTalk` 风格后缀）。需要本地 AI 代理 `5190` 负责落盘，代理未启动时会退回浏览器下载。
+- 视频为 1080×1350 的纯画面视频（无人声音轨）；头尾选择不会修改对话本身，也不会删除消息。
 
 ![添加群成员](docs/screenshots/group-add-members.png)
 
@@ -100,7 +101,13 @@ python -m http.server 5180 --bind 127.0.0.1
 
 ![成员删除：只有我、名义群主或管理员可以踢人](docs/screenshots/member-kick.png)
 
-![录制中的群聊](docs/screenshots/recording.png)
+![生成对话视频：选择头尾与 UI 风格](docs/screenshots/video-dialog.png)
+
+![Altalk 原创风格渲染画面](docs/screenshots/video-frame-altalk.png)
+
+![MomoTalk 经典风格渲染画面](docs/screenshots/video-frame-momotalk.png)
+
+![移动端的生成对话视频窗口](docs/screenshots/video-dialog-mobile.png)
 
 ### 联系人 / AI 私聊
 
@@ -169,7 +176,7 @@ assets/
   js/roster.js      # Vocaloid / MCYT / PJSK / 番剧扩展
   js/mcyt.js        # MCYT 与模组角色补充
   js/roster-more.js # 补全角色（未接入 AI，显示「敬请期待」）
-  js/app.js         # 渲染、会话、AI 私聊、录制、登录
+  js/app.js         # 渲染、会话、AI 私聊、视频生成、登录
   fonts/Blueaka.woff2
   img/avatars/      # SchaleDB 立绘 + 各圈子头像；缺失时用首字占位
 scripts/

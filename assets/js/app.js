@@ -158,9 +158,12 @@
     privateSection: 'groups',
     skins: {},
     seedVersion: 0,
-    replay: null,
     recording: null,
     replayInterval: 3000,
+    videoSessionId: null,
+    videoHead: 0,
+    videoTail: 0,
+    videoStyle: 'momotalk',
     editMsgId: null,
     deleteMsgId: null,
     editMsgText: '',
@@ -623,9 +626,9 @@
       <div class="section-gap"></div>
       <label class="settings-row settings-range" for="replayIntervalSetting">
         <span class="settings-icon">${icon('i-play')}</span>
-        <span class="settings-label">录制间隔</span>
+        <span class="settings-label">视频间隔</span>
         <input id="replayIntervalSetting" class="settings-input" type="number" min="300" max="10000" step="100"
-          value="${state.replayInterval}" inputmode="numeric" aria-label="录制间隔毫秒">
+          value="${state.replayInterval}" inputmode="numeric" aria-label="视频间隔毫秒">
         <span class="settings-unit">毫秒 / 条</span>
       </label>
       <div class="section-gap"></div>
@@ -655,7 +658,7 @@
       <button class="settings-row" data-action="about">
         <span class="settings-icon">${icon('i-info')}</span>
         <span class="settings-label">关于 Altalk</span>
-        <span class="settings-value">0.4.4</span>
+        <span class="settings-value">0.4.5</span>
         ${icon('i-chevron', 'chev')}
       </button>
       <button class="settings-row danger" data-action="reset">
@@ -782,11 +785,11 @@
           <div class="chat-sub">AI 私聊 · ${esc(c.tag)}</div>
         </div>`;
 
-    const replaying = !!(state.replay && state.replay.id === s.id);
-    const replayControl = `<div class="replay-box ${replaying ? 'is-playing' : ''}">
-      <input id="replayInterval" class="replay-interval" type="number" min="300" max="10000" step="100" value="${state.replayInterval}" title="每条消息的展示间隔（毫秒）" aria-label="录制间隔毫秒" ${replaying ? 'disabled' : ''}>
-      <button class="replay-btn ${replaying ? 'active' : ''}" data-action="replay" title="${replaying ? '停止录制并保存视频' : '录制对话视频到桌面'}" aria-label="${replaying ? '停止录制并保存视频' : '录制对话视频到桌面'}">
-        ${icon(replaying ? 'i-stop' : 'i-play')}<span class="replay-label">${replaying ? '停止' : '录制'}</span>
+    const generating = !!(state.recording && state.recording.sessionId === s.id);
+    const replayControl = `<div class="replay-box ${generating ? 'is-playing' : ''}">
+      <input id="replayInterval" class="replay-interval" type="number" min="300" max="10000" step="100" value="${state.replayInterval}" title="每条消息的播放间隔（毫秒）" aria-label="播放间隔毫秒" ${generating ? 'disabled' : ''}>
+      <button class="replay-btn ${generating ? 'active' : ''}" data-action="replay" title="${generating ? '取消生成视频' : '选择起止与风格，生成对话视频'}" aria-label="${generating ? '取消生成视频' : '生成对话视频'}">
+        ${icon(generating ? 'i-stop' : 'i-play')}<span class="replay-label">${generating ? '取消' : '视频'}</span>
       </button>
     </div>`;
 
@@ -880,11 +883,12 @@
     }
 
     let html = `<div class="day"><span>今天</span></div>`;
-    const replaying = !!(state.replay && state.replay.id === s.id);
+    const generating = !!(state.recording && state.recording.sessionId === s.id);
     const hiddenCount = s.messages.length - visibleMessagesOf(s).length;
-    const visibleMessages = replaying ? s.messages.slice(0, state.replay.count) : s.messages;
-    if (replaying) {
-      html += `<div class="replay-banner"><span class="replay-dot"></span>正在录制：每 ${state.replay.interval}ms 一条 · <b>${state.replay.count}/${s.messages.length}</b></div>`;
+    const visibleMessages = visibleMessagesOf(s);
+    if (generating) {
+      const recInfo = state.recording;
+      html += `<div class="replay-banner video-banner"><span class="replay-dot"></span>正在生成视频：${esc(videoStyleInfo(recInfo.styleId).name)} · 每 ${recInfo.interval}ms 一条 · <b id="videoProgressText">0%</b><span class="video-progress"><i id="videoProgressBar"></i></span></div>`;
     }
     let prev = null;
     for (const m of visibleMessages) {
@@ -911,7 +915,7 @@
       html += messageHTML(m, first, s);
       prev = m;
     }
-    if (hiddenCount > 0 && !replaying) {
+    if (hiddenCount > 0 && !generating) {
       html += `<div class="notice-hidden-wrap"><button type="button" class="notice-hidden-chip" data-action="toggle-role-notices">${icon('i-eye')}已隐藏 ${hiddenCount} 条群主 / 管理员变更提示 · 显示</button></div>`;
     }
     if (state.aiBusy === s.id) {
@@ -1075,7 +1079,7 @@
     const s = activeSession();
     if (!s) return;
     closeMenus();
-    if (state.replay) stopReplay(true);
+    if (state.recording) stopReplay(true);
     const group = isGroup(s);
     const c = charOf(s);
     const sp = group ? state.speaker : 'me';
@@ -2092,10 +2096,17 @@
     toast('文字已修改');
   }
 
-  /* ---------------- video recording to Desktop ---------------- */
+  /* ---------------- conversation video: range + UI style + MM:SS playback ---------------- */
   const RECORD_ENDPOINT = 'http://127.0.0.1:5190/api/record';
   const RECORD_W = 1080;
   const RECORD_H = 1350;
+  const VIDEO_STYLE_KEY = 'altalk.video.style.v1';
+  const VIDEO_UI_FONT = '"Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif';
+  const VIDEO_CHAT_FONT = '"Blueaka", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif';
+  const VIDEO_STYLES = [
+    { id: 'momotalk', name: 'MomoTalk 经典', desc: '深色学生气泡 · 蓝色己方气泡 · 贴近游戏原版' },
+    { id: 'altalk', name: 'Altalk 原创', desc: '奶油纸感 · 白底气泡 · 渐变己方气泡' }
+  ];
   const recordImages = new Map();
 
   function recordImage(src) {
@@ -2109,6 +2120,10 @@
     });
     recordImages.set(src, p);
     return p;
+  }
+
+  function videoStyleInfo(id) {
+    return VIDEO_STYLES.find((x) => x.id === id) || VIDEO_STYLES[0];
   }
 
   function recordRoundRect(ctx, x, y, w, h, r) {
@@ -2144,163 +2159,547 @@
     return lines;
   }
 
-  function recordLayout(ctx, m, s) {
-    if (m.kind === 'system')
-      return { type: 'system', text: m.time ? `${m.time}  ${m.text || ''}` : m.text || '', height: 48 };
-    if (m.kind === 'story') return { type: 'story', title: m.title || '羁绊剧情', sub: m.sub || '', height: 124 };
-    if (m.kind === 'choice') {
-      const options = Array.isArray(m.options) ? m.options : [];
-      return { type: 'choice', options, height: 96 + options.length * 46 };
-    }
-    const fromMe = m.from === 'me';
-    const sender = fromMe ? null : senderOf(m, s) || charOf(s);
-    const text = m.kind === 'image' ? '[图片]' : m.kind === 'sticker' ? `[贴图] ${m.text || ''}` : (m.text || '');
-    ctx.font = '26px "Microsoft YaHei", "PingFang SC", sans-serif';
-    const lines = recordWrap(ctx, text, 720);
-    return { type: 'text', fromMe, sender, text, lines, height: Math.max(64, lines.length * 38 + 30) };
+  function videoShade(hex, amount) {
+    const raw = String(hex || '#3B6EF6').replace('#', '');
+    const full = raw.length === 3 ? raw.split('').map((c) => c + c).join('') : raw.padEnd(6, '0').slice(0, 6);
+    const n = parseInt(full, 16);
+    let r = (n >> 16) & 255;
+    let g = (n >> 8) & 255;
+    let b = n & 255;
+    const t = amount < 0 ? 0 : 255;
+    const p = Math.min(1, Math.abs(amount));
+    r = Math.round(r + (t - r) * p);
+    g = Math.round(g + (t - g) * p);
+    b = Math.round(b + (t - b) * p);
+    return `rgb(${r},${g},${b})`;
   }
 
-  function drawRecordAvatar(ctx, img, x, y, size, color, initial) {
+  const videoEase = (x) => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
+
+  function videoTheme(styleId, g) {
+    const accent = g.color || '#3B6EF6';
+    if (styleId === 'altalk') {
+      return {
+        id: 'altalk',
+        name: 'Altalk 原创',
+        fontChat: VIDEO_UI_FONT,
+        accent,
+        accentDeep: videoShade(accent, -0.28),
+        accentSoft: g.soft || videoShade(accent, 0.84),
+        bg: ['#FBF6EC', '#F1E7D7'],
+        areaTop: 222,
+        headerH: 222
+      };
+    }
+    return {
+      id: 'momotalk',
+      name: 'MomoTalk 经典',
+      fontChat: VIDEO_CHAT_FONT,
+      accent,
+      accentDeep: videoShade(accent, -0.2),
+      accentSoft: g.soft || videoShade(accent, 0.86),
+      bg: ['#F5F8FB', '#EEF4FA'],
+      areaTop: 168,
+      headerH: 168
+    };
+  }
+
+  function videoLayoutBlock(ctx, s, m, prev, theme, g) {
+    const kind = m.kind || 'text';
+    const fromMe = m.from === 'me';
+    const sender = fromMe ? null : senderOf(m, s) || charOf(s);
+    const first = !prev || prev.from !== m.from || kind === 'choice' || kind === 'story' || prev.kind === 'choice' || prev.kind === 'story';
+    const showName = first && !fromMe && !!sender;
+    const nameH = showName ? 34 : 0;
+    const base = { m, kind, fromMe, sender, first, showName, nameH };
+
+    if (kind === 'system') {
+      ctx.font = `28px ${theme.fontChat}`;
+      const lines = recordWrap(ctx, m.text || '', 760);
+      const textW = Math.max(...lines.map((l) => ctx.measureText(l).width), 10);
+      const cardW = Math.min(900, Math.max(380, textW + 76));
+      const h = 26 + 34 + 10 + lines.length * 42 + 24;
+      return { ...base, h, cardW, lines, time: m.time || '' };
+    }
+    if (kind === 'story') {
+      ctx.font = `bold 31px ${theme.fontChat}`;
+      const titleLines = recordWrap(ctx, m.title || '羁绊剧情', 760);
+      ctx.font = `22px ${theme.fontChat}`;
+      const subLines = recordWrap(ctx, m.sub || g.name || '', 760);
+      const h = 28 + 32 + 14 + titleLines.length * 44 + 8 + subLines.length * 30 + 24;
+      return { ...base, h, titleLines, subLines };
+    }
+    if (kind === 'choice') {
+      const options = (Array.isArray(m.options) ? m.options : []).slice(0, 12).map((o) => String(o || ''));
+      ctx.font = `26px ${theme.fontChat}`;
+      const rows = options.map((o) => ({ lines: recordWrap(ctx, o, 700), h: 0 }));
+      rows.forEach((r) => { r.h = Math.max(54, r.lines.length * 34 + 20); });
+      const h = 28 + 32 + 14 + rows.reduce((n, r) => n + r.h + 10, 0) + 16;
+      return { ...base, h, rows };
+    }
+    if (kind === 'sticker') {
+      const emoji = m.text || '🙂';
+      ctx.font = `86px "Segoe UI Emoji", ${theme.fontChat}`;
+      const emojiW = Math.min(600, Math.max(96, ctx.measureText(emoji).width + 12));
+      return { ...base, h: nameH + 122, emoji, emojiW };
+    }
+    if (kind === 'image') {
+      return { ...base, h: nameH + 260, cardW: 430, cardH: 260 };
+    }
+    ctx.font = `28px ${theme.fontChat}`;
+    const lines = recordWrap(ctx, m.text || '', 620);
+    const textW = Math.max(...lines.map((l) => ctx.measureText(l).width), 40);
+    const bw = Math.min(672, Math.max(150, textW + 52));
+    const bh = lines.length * 42 + 28;
+    return { ...base, h: nameH + bh, bw, bh, lines };
+  }
+
+  function videoDrawAvatar(ctx, img, x, y, size, radius, color, initial) {
     ctx.save();
-    ctx.beginPath();
-    ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
-    ctx.closePath();
+    if (radius >= size / 2) {
+      ctx.beginPath();
+      ctx.arc(x + size / 2, y + size / 2, size / 2, 0, Math.PI * 2);
+      ctx.closePath();
+    } else {
+      recordRoundRect(ctx, x, y, size, size, radius);
+    }
     ctx.clip();
-    if (img) {
-      ctx.drawImage(img, x, y, size, size);
+    if (img && img.naturalWidth) {
+      const side = Math.min(img.naturalWidth, img.naturalHeight);
+      const sx = (img.naturalWidth - side) / 2;
+      const sy = (img.naturalHeight - side) / 2;
+      ctx.drawImage(img, sx, sy, side, side, x, y, size, size);
     } else {
       ctx.fillStyle = color || '#94A3B8';
       ctx.fillRect(x, y, size, size);
       ctx.fillStyle = '#fff';
-      ctx.font = 'bold 24px "Microsoft YaHei", sans-serif';
+      ctx.font = `bold ${Math.round(size * 0.4)}px ${VIDEO_UI_FONT}`;
       ctx.textAlign = 'center';
-      ctx.fillText(initial || '?', x + size / 2, y + size / 2 + 9);
+      ctx.textBaseline = 'middle';
+      ctx.fillText(initial || '?', x + size / 2, y + size / 2 + 2);
     }
     ctx.restore();
   }
 
-  function drawRecordMessage(ctx, s, m, layout, top, first) {
+  function videoBuildModel(ctx, s, picked, styleId, interval) {
+    const g = gameOf(charOf(s));
+    const theme = videoTheme(styleId, g);
     const W = RECORD_W;
-    if (layout.type === 'system') {
-      ctx.font = '22px "Microsoft YaHei", sans-serif';
-      const tw = Math.min(760, ctx.measureText(layout.text).width + 56);
-      const x = (W - tw) / 2;
-      ctx.fillStyle = 'rgba(148,163,184,.16)';
-      recordRoundRect(ctx, x, top, tw, 40, 20);
+    const H = RECORD_H;
+    const areaTop = theme.areaTop;
+    const areaBottom = H - 92;
+    const areaH = areaBottom - areaTop;
+    const blocks = [];
+    let prev = null;
+    for (const m of picked) {
+      blocks.push(videoLayoutBlock(ctx, s, m, prev, theme, g));
+      prev = m.kind === 'system' ? null : m;
+    }
+    let y = 0;
+    blocks.forEach((b, i) => {
+      const gap = i === 0 ? 16 : b.kind === 'system' || blocks[i - 1].kind === 'system' ? 34 : b.first ? 26 : 12;
+      y += gap;
+      b.y = y;
+      y += b.h;
+      b.scrollTarget = Math.max(0, b.y + b.h + 36 - areaH);
+    });
+    const totalContent = y + 40;
+    const fadeMs = Math.max(120, Math.min(240, interval * 0.5));
+    const scrollMs = Math.max(120, Math.min(320, interval * 0.45));
+    const leadIn = 450;
+    blocks.forEach((b, i) => { b.appear = leadIn + i * interval; });
+    const totalMs = leadIn + blocks.length * interval + 350;
+    const headChar = isGroup(s) ? membersOf(s)[0] : charOf(s);
+    const title = s.title || (charOf(s) ? charOf(s).name : '对话');
+    const sub = isGroup(s)
+      ? `群聊 · ${membersOf(s).length + 1} 位成员 · 无 AI`
+      : `${charOf(s) ? charOf(s).name : ''} · AI 私聊`;
+
+    const base = document.createElement('canvas');
+    base.width = W;
+    base.height = H;
+    const bctx = base.getContext('2d');
+    videoDrawChrome(bctx, { s, g, theme, headChar, title, sub, styleId });
+
+    return {
+      s, g, theme, styleId, blocks, interval, fadeMs, scrollMs, leadIn, totalMs,
+      areaTop, areaBottom, areaH, totalContent, base, title, sub
+    };
+  }
+
+  function videoDrawChrome(ctx, model) {
+    const W = RECORD_W;
+    const H = RECORD_H;
+    const { g, theme, headChar, title, sub } = model;
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, theme.bg[0]);
+    bg.addColorStop(1, theme.bg[1]);
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    if (theme.id === 'altalk') {
+      ctx.save();
+      ctx.globalAlpha = 0.14;
+      ctx.fillStyle = g.color;
+      ctx.beginPath();
+      ctx.arc(1010, -40, 360, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#64748B';
+      ctx.globalAlpha = 0.09;
+      ctx.beginPath();
+      ctx.arc(40, H - 40, 280, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = 'rgba(120,95,65,.12)';
+      for (let yy = 250; yy < H - 110; yy += 46) {
+        for (let xx = 34; xx < W; xx += 46) {
+          ctx.beginPath();
+          ctx.arc(xx, yy, 1.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(80,55,25,.20)';
+      ctx.shadowBlur = 38;
+      ctx.shadowOffsetY = 14;
+      ctx.fillStyle = 'rgba(255,255,255,.92)';
+      recordRoundRect(ctx, 44, 38, 992, 152, 38);
+      ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(120,95,65,.12)';
+      ctx.lineWidth = 1.5;
+      recordRoundRect(ctx, 44, 38, 992, 152, 38);
+      ctx.stroke();
+
+      ctx.fillStyle = g.color;
+      recordRoundRect(ctx, 76, 70, 10, 88, 5);
+      ctx.fill();
+
+      ctx.fillStyle = '#FFFFFF';
+      recordRoundRect(ctx, 100, 70, 92, 92, 30);
+      ctx.fill();
+      if (headChar) videoDrawAvatar(ctx, headChar._videoImg, 104, 74, 84, 24, g.color, headChar.name.slice(0, 1));
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = '#2B241C';
+      ctx.font = `bold 34px ${VIDEO_UI_FONT}`;
+      ctx.fillText(title, 214, 100);
+      ctx.fillStyle = '#8B7A68';
+      ctx.font = `21px ${VIDEO_UI_FONT}`;
+      ctx.fillText(sub, 214, 136);
+
+      ctx.fillStyle = theme.accentSoft;
+      recordRoundRect(ctx, 868, 86, 126, 46, 23);
+      ctx.fill();
+      ctx.fillStyle = theme.accentDeep;
+      ctx.font = `bold 20px ${VIDEO_UI_FONT}`;
       ctx.textAlign = 'center';
-      ctx.fillText(layout.text.slice(0, 42), W / 2, top + 27);
+      ctx.fillText('Altalk', 931, 116);
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#A08B76';
+      ctx.font = `18px ${VIDEO_UI_FONT}`;
+      ctx.fillText('Altalk · 原创排版', W / 2, H - 34);
+      ctx.fillStyle = g.color;
+      ctx.beginPath();
+      ctx.arc(W / 2 - 104, H - 40, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(W / 2 + 104, H - 40, 5, 0, Math.PI * 2);
+      ctx.fill();
       return;
     }
-    if (layout.type === 'story' || layout.type === 'choice') {
-      const x = 180;
-      const w = W - 360;
-      ctx.fillStyle = '#FFFFFF';
-      recordRoundRect(ctx, x, top, w, layout.height, 22);
+
+    ctx.fillStyle = 'rgba(255,255,255,.92)';
+    ctx.fillRect(0, 0, W, theme.headerH);
+    ctx.fillStyle = g.color;
+    ctx.fillRect(0, 0, W, 8);
+    ctx.strokeStyle = '#E2EAF3';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, theme.headerH);
+    ctx.lineTo(W, theme.headerH);
+    ctx.stroke();
+
+    if (headChar) videoDrawAvatar(ctx, headChar._videoImg, 40, 46, 76, 38, g.color, headChar.name.slice(0, 1));
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillStyle = '#111827';
+    ctx.font = `bold 34px ${VIDEO_UI_FONT}`;
+    ctx.fillText(title, 136, 82);
+    ctx.fillStyle = '#64748B';
+    ctx.font = `20px ${VIDEO_UI_FONT}`;
+    ctx.fillText(sub, 136, 118);
+    ctx.fillStyle = '#B6C2D2';
+    [978, 1002, 1026].forEach((x) => {
+      ctx.beginPath();
+      ctx.arc(x, 86, 5, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#DCE5F0';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.textAlign = 'left';
-      ctx.fillStyle = '#3B6EF6';
-      ctx.font = 'bold 22px "Microsoft YaHei", sans-serif';
-      ctx.fillText(layout.type === 'story' ? '羁绊剧情' : '回复选项', x + 28, top + 38);
-      if (layout.type === 'story') {
-        ctx.fillStyle = '#1F2937';
-        ctx.font = 'bold 28px "Microsoft YaHei", sans-serif';
-        ctx.fillText(layout.title, x + 28, top + 78);
-        ctx.fillStyle = '#64748B';
-        ctx.font = '22px "Microsoft YaHei", sans-serif';
-        ctx.fillText(layout.sub, x + 28, top + 108);
+    });
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = `18px ${VIDEO_UI_FONT}`;
+    ctx.fillText('Altalk · MomoTalk 排版', W / 2, H - 34);
+    ctx.fillStyle = g.color;
+    ctx.fillRect(W / 2 + 116, H - 44, 8, 8);
+  }
+
+  function videoDrawBlock(ctx, model, b) {
+    const W = RECORD_W;
+    const { theme, s, g } = model;
+    ctx.textBaseline = 'alphabetic';
+
+    if (b.kind === 'system') {
+      const x = (W - b.cardW) / 2;
+      if (theme.id === 'altalk') {
+        ctx.fillStyle = '#2B231B';
+        recordRoundRect(ctx, x, 0, b.cardW, b.h, 28);
+        ctx.fill();
+        ctx.fillStyle = '#F2CF88';
+        recordRoundRect(ctx, x + 30, 28, 6, 26, 3);
+        ctx.fill();
+        ctx.font = `bold 22px ${VIDEO_UI_FONT}`;
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#F2CF88';
+        ctx.fillText('旁白', x + 46, 48);
+        if (b.time) {
+          ctx.textAlign = 'right';
+          ctx.font = `20px ${VIDEO_UI_FONT}`;
+          ctx.fillStyle = '#C7B49A';
+          ctx.fillText(b.time, x + b.cardW - 30, 48);
+        }
+        ctx.textAlign = 'left';
+        ctx.font = `28px ${theme.fontChat}`;
+        ctx.fillStyle = '#FFF6E6';
+        b.lines.forEach((line, i) => ctx.fillText(line, x + 32, 96 + i * 42));
       } else {
-        layout.options.forEach((opt, i) => {
-          const oy = top + 64 + i * 46;
-          ctx.fillStyle = '#F1F5FB';
-          recordRoundRect(ctx, x + 24, oy, w - 48, 34, 17);
-          ctx.fill();
-          ctx.fillStyle = '#334155';
-          ctx.font = '22px "Microsoft YaHei", sans-serif';
-          ctx.fillText(opt.slice(0, 38), x + 44, oy + 23);
-        });
+        ctx.fillStyle = '#FFF8E6';
+        recordRoundRect(ctx, x, 0, b.cardW, b.h, 22);
+        ctx.fill();
+        ctx.strokeStyle = '#E0AA2E';
+        ctx.lineWidth = 2;
+        recordRoundRect(ctx, x, 0, b.cardW, b.h, 22);
+        ctx.stroke();
+        ctx.fillStyle = '#B47A12';
+        recordRoundRect(ctx, x + 28, 26, 5, 26, 2.5);
+        ctx.fill();
+        ctx.textAlign = 'left';
+        ctx.font = `bold 22px ${VIDEO_UI_FONT}`;
+        ctx.fillStyle = '#A16A0B';
+        ctx.fillText('旁白', x + 42, 46);
+        if (b.time) {
+          ctx.textAlign = 'right';
+          ctx.font = `20px ${VIDEO_UI_FONT}`;
+          ctx.fillStyle = '#B08A4A';
+          ctx.fillText(b.time, x + b.cardW - 28, 46);
+        }
+        ctx.textAlign = 'left';
+        ctx.font = `28px ${theme.fontChat}`;
+        ctx.fillStyle = '#6B4E16';
+        b.lines.forEach((line, i) => ctx.fillText(line, x + 30, 94 + i * 42));
       }
       return;
     }
-    const size = 56;
-    const sender = layout.sender;
-    const color = sender ? (GAME_MAP[sender.game] || GAMES[0]).color : '#C7D2FE';
-    if (!layout.fromMe && sender) {
-      drawRecordAvatar(ctx, sender._recordImg, 40, top + (first ? 24 : 0), size, color, sender.name.slice(0, 1));
-    }
-    if (first && sender && isGroup(s)) {
-      ctx.fillStyle = '#64748B';
-      ctx.font = '18px "Microsoft YaHei", sans-serif';
+
+    if (b.kind === 'story') {
+      const x = 110;
+      const w = W - 220;
+      ctx.save();
+      ctx.shadowColor = theme.id === 'altalk' ? 'rgba(80,55,25,.16)' : 'rgba(20,30,50,.08)';
+      ctx.shadowBlur = theme.id === 'altalk' ? 28 : 16;
+      ctx.shadowOffsetY = theme.id === 'altalk' ? 10 : 6;
+      ctx.fillStyle = '#FFFFFF';
+      recordRoundRect(ctx, x, 0, w, b.h, theme.id === 'altalk' ? 30 : 22);
+      ctx.fill();
+      ctx.restore();
+      if (theme.id === 'altalk') {
+        ctx.fillStyle = g.color;
+        recordRoundRect(ctx, x + 28, 26, 8, 28, 4);
+        ctx.fill();
+      }
+      ctx.strokeStyle = theme.id === 'altalk' ? 'rgba(120,95,65,.12)' : '#DCE5F0';
+      ctx.lineWidth = 2;
+      recordRoundRect(ctx, x, 0, w, b.h, theme.id === 'altalk' ? 30 : 22);
+      ctx.stroke();
       ctx.textAlign = 'left';
-      ctx.fillText(sender.name, 40 + size + 12, top + 16);
+      ctx.font = `bold 22px ${VIDEO_UI_FONT}`;
+      ctx.fillStyle = theme.id === 'altalk' ? theme.accentDeep : '#3B6EF6';
+      ctx.fillText('羁绊剧情', x + (theme.id === 'altalk' ? 48 : 30), 50);
+      ctx.fillStyle = theme.id === 'altalk' ? '#2B241C' : '#1F2937';
+      ctx.font = `bold 31px ${theme.fontChat}`;
+      const titleTop = 28 + 32 + 14;
+      b.titleLines.forEach((line, i) => ctx.fillText(line, x + 30, titleTop + 31 + i * 44));
+      ctx.fillStyle = '#8B7A68';
+      if (theme.id !== 'altalk') ctx.fillStyle = '#64748B';
+      ctx.font = `22px ${theme.fontChat}`;
+      const subTop = titleTop + b.titleLines.length * 44 + 8;
+      b.subLines.forEach((line, i) => ctx.fillText(line, x + 30, subTop + 23 + i * 30));
+      return;
     }
-    ctx.font = '26px "Microsoft YaHei", "PingFang SC", sans-serif';
-    const textW = Math.max(...layout.lines.map((line) => ctx.measureText(line).width), 1);
-    const bw = Math.min(780, Math.max(150, textW + 44));
-    const bh = layout.height;
-    const x = layout.fromMe ? W - 64 - bw : 40 + size + 12;
-    const y = top + (first && isGroup(s) ? 24 : 0);
-    ctx.fillStyle = layout.fromMe ? '#4A8AC6' : '#4B5A6F';
-    recordRoundRect(ctx, x, y, bw, bh, 18);
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
+
+    if (b.kind === 'choice') {
+      const x = 110;
+      const w = W - 220;
+      ctx.save();
+      ctx.shadowColor = theme.id === 'altalk' ? 'rgba(80,55,25,.16)' : 'rgba(20,30,50,.08)';
+      ctx.shadowBlur = theme.id === 'altalk' ? 28 : 16;
+      ctx.shadowOffsetY = theme.id === 'altalk' ? 10 : 6;
+      ctx.fillStyle = '#FFFFFF';
+      recordRoundRect(ctx, x, 0, w, b.h, theme.id === 'altalk' ? 30 : 22);
+      ctx.fill();
+      ctx.restore();
+      ctx.strokeStyle = theme.id === 'altalk' ? 'rgba(120,95,65,.12)' : '#DCE5F0';
+      ctx.lineWidth = 2;
+      recordRoundRect(ctx, x, 0, w, b.h, theme.id === 'altalk' ? 30 : 22);
+      ctx.stroke();
+      ctx.textAlign = 'left';
+      ctx.fillStyle = theme.id === 'altalk' ? theme.accentDeep : '#3B6EF6';
+      ctx.font = `bold 22px ${VIDEO_UI_FONT}`;
+      ctx.fillText('回复选项', x + 30, 50);
+      let cy = 28 + 32 + 14;
+      b.rows.forEach((row) => {
+        ctx.fillStyle = theme.id === 'altalk' ? theme.accentSoft : '#F1F5FB';
+        recordRoundRect(ctx, x + 26, cy, w - 52, row.h, theme.id === 'altalk' ? 22 : 18);
+        ctx.fill();
+        ctx.fillStyle = theme.id === 'altalk' ? '#2B241C' : '#334155';
+        ctx.font = `26px ${theme.fontChat}`;
+        row.lines.forEach((line, i) => ctx.fillText(line, x + 46, cy + 34 + i * 34));
+        cy += row.h + 10;
+      });
+      return;
+    }
+
+    if (b.showName && b.sender) {
+      ctx.textAlign = 'left';
+      ctx.font = `bold 22px ${VIDEO_UI_FONT}`;
+      ctx.fillStyle = theme.id === 'altalk' ? theme.accentDeep : '#64748B';
+      ctx.fillText(b.sender.name, 122, 24);
+    }
+    const top = b.nameH;
+
+    if (b.kind === 'sticker') {
+      ctx.textAlign = 'left';
+      ctx.font = `86px "Segoe UI Emoji", ${theme.fontChat}`;
+      const ex = b.fromMe ? W - 40 - b.emojiW : 122;
+      ctx.fillText(b.emoji, ex, top + 88);
+      return;
+    }
+
+    if (b.kind === 'image') {
+      const bx = b.fromMe ? W - 40 - b.cardW : 122;
+      ctx.save();
+      if (theme.id === 'altalk') {
+        ctx.shadowColor = 'rgba(80,55,25,.14)';
+        ctx.shadowBlur = 24;
+        ctx.shadowOffsetY = 9;
+        ctx.fillStyle = '#FFFFFF';
+      } else {
+        ctx.fillStyle = '#E7EEF8';
+      }
+      recordRoundRect(ctx, bx, top, b.cardW, b.cardH, 26);
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = theme.accentSoft;
+      recordRoundRect(ctx, bx + b.cardW / 2 - 62, top + 70, 124, 84, 18);
+      ctx.fill();
+      ctx.strokeStyle = theme.id === 'altalk' ? theme.accentDeep : '#9DB2CC';
+      ctx.lineWidth = 4;
+      recordRoundRect(ctx, bx + b.cardW / 2 - 40, top + 96, 80, 40, 8);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(bx + b.cardW / 2 + 24, top + 82, 7, 0, Math.PI * 2);
+      ctx.fillStyle = theme.id === 'altalk' ? theme.accentDeep : '#9DB2CC';
+      ctx.fill();
+      ctx.textAlign = 'center';
+      ctx.font = `bold 24px ${VIDEO_UI_FONT}`;
+      ctx.fillStyle = theme.id === 'altalk' ? '#8B7A68' : '#64748B';
+      ctx.fillText('图片消息', bx + b.cardW / 2, top + 200);
+      return;
+    }
+
+    const bx = b.fromMe ? W - 40 - b.bw : 122;
+    if (theme.id === 'altalk') {
+      ctx.save();
+      if (b.fromMe) {
+        const grad = ctx.createLinearGradient(bx, top, bx + b.bw, top + b.bh);
+        grad.addColorStop(0, g.color);
+        grad.addColorStop(1, theme.accentDeep);
+        ctx.shadowColor = 'rgba(80,55,25,.26)';
+        ctx.shadowBlur = 26;
+        ctx.shadowOffsetY = 11;
+        ctx.fillStyle = grad;
+        recordRoundRect(ctx, bx, top, b.bw, b.bh, 28);
+        ctx.fill();
+        ctx.restore();
+      } else {
+        ctx.shadowColor = 'rgba(80,55,25,.15)';
+        ctx.shadowBlur = 28;
+        ctx.shadowOffsetY = 10;
+        ctx.fillStyle = '#FFFFFF';
+        recordRoundRect(ctx, bx, top, b.bw, b.bh, 28);
+        ctx.fill();
+        ctx.restore();
+        ctx.strokeStyle = 'rgba(120,95,65,.10)';
+        ctx.lineWidth = 1.5;
+        recordRoundRect(ctx, bx, top, b.bw, b.bh, 28);
+        ctx.stroke();
+      }
+    } else {
+      ctx.fillStyle = b.fromMe ? '#4A8AC6' : '#4B5A6F';
+      recordRoundRect(ctx, bx, top, b.bw, b.bh, 22);
+      ctx.fill();
+    }
     ctx.textAlign = 'left';
-    layout.lines.forEach((line, i) => ctx.fillText(line, x + 22, y + 34 + i * 38));
-    if (layout.fromMe) {
-      drawRecordAvatar(ctx, state.authUser ? null : null, W - 52, y, 36, '#C7D2FE', '我');
+    ctx.font = `28px ${theme.fontChat}`;
+    ctx.fillStyle = theme.id === 'altalk' && !b.fromMe ? '#2B241C' : '#FFFFFF';
+    b.lines.forEach((line, i) => ctx.fillText(line, bx + 26, top + 40 + i * 42));
+
+    if (!b.fromMe && b.first && b.sender) {
+      const avatarX = 40;
+      if (theme.id === 'altalk') {
+        ctx.fillStyle = '#FFFFFF';
+        recordRoundRect(ctx, avatarX - 4, top - 4, 72, 72, 23);
+        ctx.fill();
+        videoDrawAvatar(ctx, b.sender._videoImg, avatarX, top, 64, 19, g.color, b.sender.name.slice(0, 1));
+      } else {
+        videoDrawAvatar(ctx, b.sender._videoImg, avatarX, top, 64, 32, g.color, b.sender.name.slice(0, 1));
+      }
     }
   }
 
-  function drawRecordFrame(ctx, s, count) {
+  function videoDrawFrame(ctx, model, t) {
     const W = RECORD_W;
-    const H = RECORD_H;
-    const g = gameOf(charOf(s));
-    const head = s.title || (charOf(s) ? charOf(s).name : '对话');
-    const sub = isGroup(s) ? `群聊 · 无 AI · ${membersOf(s).length} 位成员` : `${charOf(s) ? charOf(s).name : ''} · AI 私聊`;
-    const bg = ctx.createLinearGradient(0, 0, 0, H);
-    bg.addColorStop(0, '#F5F8FB');
-    bg.addColorStop(1, '#EEF4FA');
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = 'rgba(255,255,255,.9)';
-    ctx.fillRect(0, 0, W, 146);
-    ctx.fillStyle = g.color;
-    ctx.fillRect(0, 0, W, 6);
-    const headChar = isGroup(s) ? membersOf(s)[0] : charOf(s);
-    if (headChar) drawRecordAvatar(ctx, headChar._recordImg, 44, 40, 66, g.color, headChar.name.slice(0, 1));
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#111827';
-    ctx.font = 'bold 32px "Microsoft YaHei", sans-serif';
-    ctx.fillText(head, 128, 72);
-    ctx.fillStyle = '#64748B';
-    ctx.font = '20px "Microsoft YaHei", sans-serif';
-    ctx.fillText(sub, 128, 105);
-
-    const visible = s.messages.slice(0, Math.max(0, count));
-    const layouts = visible.map((m) => recordLayout(ctx, m, s));
-    let cursor = H - 70;
-    for (let i = layouts.length - 1; i >= 0; i -= 1) {
-      const layout = layouts[i];
-      const h = layout.height + (layout.type === 'text' ? 18 : 22);
-      cursor -= h;
-      drawRecordMessage(ctx, s, visible[i], layout, cursor, i === 0 || visible[i - 1].from !== visible[i].from);
-      cursor -= 8;
+    ctx.drawImage(model.base, 0, 0);
+    const blocks = model.blocks;
+    let k = -1;
+    for (let i = 0; i < blocks.length; i += 1) if (t >= blocks[i].appear) k = i;
+    if (k < 0) return;
+    const prevScroll = k > 0 ? blocks[k - 1].scrollTarget : 0;
+    const curScroll = blocks[k].scrollTarget;
+    const scroll = prevScroll + (curScroll - prevScroll) * videoEase((t - blocks[k].appear) / model.scrollMs);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, model.areaTop, W, model.areaH);
+    ctx.clip();
+    for (let i = 0; i <= k; i += 1) {
+      const b = blocks[i];
+      const fade = i === k ? videoEase((t - b.appear) / model.fadeMs) : 1;
+      if (fade <= 0) continue;
+      ctx.save();
+      ctx.globalAlpha = fade;
+      ctx.translate(0, model.areaTop + b.y - scroll + (i === k ? (1 - fade) * 10 : 0));
+      videoDrawBlock(ctx, model, b);
+      ctx.restore();
     }
-    ctx.fillStyle = 'rgba(100,116,139,.7)';
-    ctx.font = '16px "Microsoft YaHei", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('Altalk · 对话录制', W / 2, H - 22);
-    ctx.fillStyle = g.color;
-    ctx.fillRect(W - 22, H - 14, 10, 10);
+    ctx.restore();
   }
 
-  async function saveRecording(blob, s) {
+  async function saveRecording(blob, s, styleId) {
     const title = String((isGroup(s) ? s.title : charOf(s) && charOf(s).name) || 'Altalk').slice(0, 30);
-    const filename = `Altalk-${title}`;
+    const suffix = styleId === 'altalk' ? '原创' : 'MomoTalk';
+    const filename = `Altalk-${title}-${suffix}`;
     try {
       const res = await fetch(`${RECORD_ENDPOINT}?name=${encodeURIComponent(filename)}`, {
         method: 'POST',
@@ -2309,7 +2708,7 @@
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
-      toast(`录像已保存到桌面：${data.path}`);
+      toast(`视频已保存到桌面：${data.path}`);
     } catch (err) {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -2319,119 +2718,235 @@
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      toast('录像已下载；保存到桌面需要先启动 AI 代理。');
+      toast('视频已下载；保存到桌面需要先启动 Altalk 代理（5190）。');
     }
   }
 
-  function stopRecording(save, redraw) {
+  function videoSelection(s) {
+    if (!s) return null;
+    const vis = visibleMessagesOf(s);
+    if (!vis.length) return { s, vis, head: 0, tail: 0, picked: [] };
+    let head = Math.max(0, Math.min(vis.length - 1, Number(state.videoHead) || 0));
+    let tail = Math.max(0, Math.min(vis.length - 1, Number(state.videoTail) || 0));
+    if (tail < head) tail = head;
+    return { s, vis, head, tail, picked: vis.slice(head, tail + 1) };
+  }
+
+  function videoDurationMs(count, interval) {
+    return 450 + count * interval + 350;
+  }
+
+  function videoMessageLabel(s, m, idx) {
+    const sender = senderOf(m, s);
+    let body = '';
+    if (m.kind === 'system') body = `旁白 · ${m.text || ''}`;
+    else if (m.kind === 'story') body = `羁绊剧情 · ${m.title || ''}`;
+    else if (m.kind === 'choice') body = `回复选项 · ${(Array.isArray(m.options) ? m.options : []).join(' / ')}`;
+    else if (m.kind === 'sticker') body = `贴图 · ${m.text || ''}`;
+    else if (m.kind === 'image') body = '图片消息';
+    else body = m.from === 'me' ? `我 · ${m.text || ''}` : `${sender ? sender.name : ''} · ${m.text || ''}`;
+    body = String(body).replace(/\s+/g, ' ').trim();
+    if (body.length > 34) body = body.slice(0, 34) + '…';
+    return `${idx + 1}. ${body}`;
+  }
+
+  function updateVideoSummaryDom() {
+    const sel = state.videoSessionId ? state.sessions.find((x) => x.id === state.videoSessionId) : activeSession();
+    if (!sel) return;
+    const pickedInfo = videoSelection(sel);
+    const summary = $('#videoSummary');
+    if (summary) {
+      summary.textContent = `共 ${pickedInfo.picked.length} 条 · 预计 ${(videoDurationMs(pickedInfo.picked.length, state.replayInterval) / 1000).toFixed(1)} 秒`;
+    }
+    const estimate = $('#videoEstimate');
+    if (estimate) estimate.textContent = `第 ${pickedInfo.head + 1}–${pickedInfo.tail + 1} 条 / 共 ${pickedInfo.vis.length} 条`;
+    const headSel = $('#videoHead');
+    const tailSel = $('#videoTail');
+    if (headSel) headSel.value = String(pickedInfo.head);
+    if (tailSel) tailSel.value = String(pickedInfo.tail);
+  }
+
+  function onVideoRangeInput(t) {
+    const sel = state.videoSessionId ? state.sessions.find((x) => x.id === state.videoSessionId) : null;
+    if (!sel) return;
+    const vis = visibleMessagesOf(sel);
+    if (!vis.length) return;
+    if (t.id === 'videoHead') {
+      state.videoHead = Math.max(0, Math.min(vis.length - 1, Number(t.value) || 0));
+      if (state.videoTail < state.videoHead) state.videoTail = state.videoHead;
+    } else if (t.id === 'videoTail') {
+      state.videoTail = Math.max(0, Math.min(vis.length - 1, Number(t.value) || 0));
+      if (state.videoHead > state.videoTail) state.videoHead = state.videoTail;
+    }
+    updateVideoSummaryDom();
+  }
+
+  function openVideoDialog(s) {
+    if (!s) return;
+    const vis = visibleMessagesOf(s);
+    if (!vis.length) {
+      toast('当前对话还没有内容，无法生成视频。');
+      return;
+    }
+    state.videoSessionId = s.id;
+    state.videoHead = 0;
+    state.videoTail = vis.length - 1;
+    let saved = 'momotalk';
+    try {
+      saved = localStorage.getItem(VIDEO_STYLE_KEY) || 'momotalk';
+    } catch (e) {
+      /* ignore */
+    }
+    state.videoStyle = saved === 'altalk' ? 'altalk' : 'momotalk';
+    state.modal = 'video';
+    renderOverlay();
+  }
+
+  function videoFinishGeneration(rec) {
+    if (state.recording !== rec || rec.cancelled) return;
+    videoDrawFrame(rec.ctx, rec.model, rec.totalMs);
+    state.recording = null;
+    if (rec.raf) cancelAnimationFrame(rec.raf);
+    try {
+      if (rec.recorder && rec.recorder.state !== 'inactive') rec.recorder.stop();
+    } catch (e) {
+      /* ignore */
+    }
+    const cur = activeSession();
+    if (cur) renderChat(cur, $('#detailPane'));
+    toast('视频生成完成，正在保存…');
+  }
+
+  function stopVideoGeneration(redraw, silent) {
     const rec = state.recording;
     if (!rec) {
-      state.replay = null;
       if (redraw) {
-        const s = activeSession();
-        if (s) renderChat(s, $('#detailPane'));
+        const cur = activeSession();
+        if (cur) renderChat(cur, $('#detailPane'));
       }
       return;
     }
+    rec.cancelled = true;
     state.recording = null;
-    state.replay = null;
-    if (rec.timer) clearInterval(rec.timer);
     if (rec.raf) cancelAnimationFrame(rec.raf);
-    rec.save = Boolean(save);
-    if (rec.recorder && rec.recorder.state !== 'inactive') {
-      rec.recorder.stop();
-    } else if (rec.chunks && rec.chunks.length) {
-      saveRecording(new Blob(rec.chunks, { type: 'video/webm' }), rec.session);
+    try {
+      if (rec.recorder && rec.recorder.state !== 'inactive') rec.recorder.stop();
+    } catch (e) {
+      /* ignore */
     }
     if (redraw) {
-      const s = activeSession();
-      if (s) renderChat(s, $('#detailPane'));
+      const cur = activeSession();
+      if (cur) renderChat(cur, $('#detailPane'));
     }
+    if (!silent) toast('已取消生成视频。');
   }
 
   function stopReplay(redraw) {
-    if (state.recording) {
-      stopRecording(true, redraw);
-      return;
-    }
-    if (state.replay && state.replay.timer) clearInterval(state.replay.timer);
-    state.replay = null;
-    if (redraw) {
-      const s = activeSession();
-      if (s) renderChat(s, $('#detailPane'));
-    }
+    stopVideoGeneration(redraw, true);
   }
 
-  async function startRecording(s, interval) {
+  async function startVideoGeneration() {
+    const s = state.videoSessionId ? state.sessions.find((x) => x.id === state.videoSessionId) : activeSession();
+    if (!s) return;
+    if (state.recording) {
+      toast('已经有一个视频在生成中。');
+      return;
+    }
     if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) {
-      toast('当前浏览器不支持 Canvas 录制。');
+      toast('当前浏览器不支持生成视频。');
       return;
     }
-    if (!s.messages.length) {
-      toast('当前对话还没有内容可录制。');
+    const selection = videoSelection(s);
+    if (!selection.picked.length) {
+      toast('至少要选择一条消息。');
       return;
     }
+    const interval = state.replayInterval;
+    const styleId = state.videoStyle === 'altalk' ? 'altalk' : 'momotalk';
+    state.activeId = s.id;
+    closeModal();
+    try {
+      if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    } catch (e) {
+      /* ignore */
+    }
+    const headChar = isGroup(s) ? membersOf(s)[0] : charOf(s);
+    const people = [headChar, ...membersOf(s), ...selection.picked.map((m) => senderOf(m, s))].filter(Boolean);
+    await Promise.all([...new Set(people)].map(async (c) => { c._videoImg = await recordImage(c.img); }));
+    if (headChar) headChar._videoImg = await recordImage(headChar.img);
+
     const canvas = document.createElement('canvas');
     canvas.width = RECORD_W;
     canvas.height = RECORD_H;
     const ctx = canvas.getContext('2d');
-    const headChar = isGroup(s) ? membersOf(s)[0] : charOf(s);
-    const people = [headChar, ...membersOf(s), ...s.messages.map((m) => senderOf(m, s))].filter(Boolean);
-    await Promise.all([...new Set(people)].map(async (c) => { c._recordImg = await recordImage(c.img); }));
-    if (headChar) headChar._recordImg = await recordImage(headChar.img);
+    const model = videoBuildModel(ctx, s, selection.picked, styleId, interval);
 
     const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((x) =>
       window.MediaRecorder.isTypeSupported(x)
     ) || 'video/webm';
     const chunks = [];
+    let stream;
     let recorder;
     try {
-      const stream = canvas.captureStream(30);
-      recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4000000 });
-      recorder.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
-      recorder.onstop = () => {
-        const blob = new Blob(chunks, { type: 'video/webm' });
-        if (rec.save && blob.size) saveRecording(blob, rec.session);
-      };
-      recorder.start(1000);
+      stream = canvas.captureStream(30);
+      recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4500000 });
     } catch (err) {
-      toast('无法启动视频录制：' + err.message);
+      toast('无法开始生成视频：' + err.message);
       return;
     }
-
     const rec = {
-      id: s.id,
       session: s,
+      sessionId: s.id,
+      styleId,
+      interval,
+      totalMs: model.totalMs,
+      startAt: performance.now(),
       canvas,
       ctx,
+      model,
+      stream,
       recorder,
       chunks,
-      timer: null,
       raf: 0,
-      save: true
+      cancelled: false,
+      lastPct: -1
+    };
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size) chunks.push(e.data);
+    };
+    recorder.onstop = () => {
+      try {
+        stream.getTracks().forEach((t) => t.stop());
+      } catch (e) {
+        /* ignore */
+      }
+      if (rec.cancelled) return;
+      const blob = new Blob(chunks, { type: 'video/webm' });
+      if (blob.size) saveRecording(blob, rec.session, rec.styleId);
     };
     state.recording = rec;
-    state.replay = { id: s.id, count: 0, interval, timer: null };
-    const loop = () => {
+    recorder.start(1000);
+    renderChat(s, $('#detailPane'));
+    toast(`开始生成视频：${videoStyleInfo(styleId).name} · ${selection.picked.length} 条 · 约 ${(model.totalMs / 1000).toFixed(1)} 秒`);
+    const loop = (now) => {
       if (state.recording !== rec) return;
-      drawRecordFrame(ctx, s, state.replay ? state.replay.count : 0);
+      const elapsed = Math.min(rec.totalMs, now - rec.startAt);
+      videoDrawFrame(ctx, model, elapsed);
+      const pct = Math.floor((elapsed / rec.totalMs) * 100);
+      if (pct !== rec.lastPct) {
+        rec.lastPct = pct;
+        const txt = $('#videoProgressText');
+        if (txt) txt.textContent = `${pct}%`;
+        const bar = $('#videoProgressBar');
+        if (bar) bar.style.width = `${pct}%`;
+      }
+      if (now - rec.startAt >= rec.totalMs + 150) {
+        videoFinishGeneration(rec);
+        return;
+      }
       rec.raf = requestAnimationFrame(loop);
     };
-    loop();
-    renderChat(s, $('#detailPane'));
-    toast(`开始录制：每 ${interval}ms 一条，停止后保存到桌面。`);
-    rec.timer = setInterval(() => {
-      if (state.recording !== rec || !state.replay) return;
-      state.replay.count = Math.min(s.messages.length, state.replay.count + 1);
-      renderMessages();
-      if (state.replay.count >= s.messages.length) {
-        clearInterval(rec.timer);
-        rec.timer = null;
-        setTimeout(() => {
-          if (state.recording === rec) stopRecording(true, true);
-        }, 700);
-      }
-    }, interval);
+    rec.raf = requestAnimationFrame(loop);
   }
 
   function applyReplayInterval(raw, source) {
@@ -2443,28 +2958,21 @@
     } catch (e) {
       /* ignore */
     }
-    document.querySelectorAll('#replayInterval, #replayIntervalSetting').forEach((el) => {
+    document.querySelectorAll('#replayInterval, #replayIntervalSetting, #videoInterval').forEach((el) => {
       if (el !== source) el.value = String(state.replayInterval);
     });
+    if (state.modal === 'video') updateVideoSummaryDom();
     return true;
   }
 
   function toggleReplay() {
-    const s = activeSession();
-    if (!s) return;
     if (state.recording) {
-      stopRecording(true, true);
+      stopVideoGeneration(true, false);
       return;
     }
-    const input = $('#replayInterval');
-    applyReplayInterval(input ? input.value : state.replayInterval, input);
-    startRecording(s, state.replayInterval).catch((err) => {
-      state.recording = null;
-      state.replay = null;
-      const cur = activeSession();
-      if (cur) renderChat(cur, $('#detailPane'));
-      toast('录制失败：' + err.message);
-    });
+    const s = activeSession();
+    if (!s) return;
+    openVideoDialog(s);
   }
 
   /* ---------------- row update ---------------- */
@@ -2495,7 +3003,7 @@
   function setTab(tab) {
     clearToast();
     if (!TABS.some((t) => t.id === tab)) return;
-    if (state.replay) stopReplay(false);
+    if (state.recording) stopReplay(false);
     state.tab = tab;
     state.query = '';
     state.mobileChat = false;
@@ -2508,7 +3016,7 @@
     const s = state.sessions.find((x) => x.id === id);
     if (!s) return;
     clearToast();
-    if (state.replay) stopReplay(false);
+    if (state.recording) stopReplay(false);
     state.activeId = id;
     state.infoId = s.kind === 'group' ? s.id : null;
     state.speaker = 'me';
@@ -2548,7 +3056,7 @@
   }
 
   function closeMobileChat() {
-    if (state.replay) stopReplay(true);
+    if (state.recording) stopReplay(true);
     state.mobileChat = false;
     $('#app').classList.remove('chat-open');
   }
@@ -2608,6 +3116,78 @@
           renderPickerGrid();
         });
       }
+      return;
+    }
+
+    if (state.modal === 'video') {
+      const vs = state.videoSessionId ? state.sessions.find((x) => x.id === state.videoSessionId) : activeSession();
+      const info = videoSelection(vs);
+      if (!vs || !info || !info.vis.length) {
+        closeModal();
+        return;
+      }
+      const totalMs = videoDurationMs(info.picked.length, state.replayInterval);
+      const styleList = VIDEO_STYLES.map((st) => `
+        <button type="button" class="video-style ${state.videoStyle === st.id ? 'active' : ''}" data-action="video-style" data-style="${st.id}" aria-pressed="${state.videoStyle === st.id}">
+          <span class="video-style-thumb ${st.id}">
+            <i class="vst-head"></i>
+            <i class="vst-bubble them"></i>
+            <i class="vst-bubble me"></i>
+            <i class="vst-bubble them short"></i>
+          </span>
+          <span class="video-style-copy"><strong>${st.name}${st.id === 'momotalk' ? '（游戏原版）' : ''}</strong><small>${st.desc}</small></span>
+          <span class="video-style-check">${icon('i-check')}</span>
+        </button>`).join('');
+      const options = info.vis.map((m, i) => `<option value="${i}">${esc(videoMessageLabel(vs, m, i))}</option>`).join('');
+      root.innerHTML = `
+        <div class="overlay" data-action="overlay-close">
+          <div class="modal video-modal" role="dialog" aria-modal="true" aria-label="生成对话视频">
+            <div class="modal-head">
+              <div>
+                <div class="modal-title">生成对话视频</div>
+                <div class="modal-sub">${isGroup(vs) ? '群聊' : 'AI 私聊'} · ${esc(vs.title || '')} · 从上到下逐条淡入播放</div>
+              </div>
+              <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
+            </div>
+            <div class="modal-body video-body">
+              <div class="video-section">
+                <div class="video-label">选择对话范围 <em id="videoEstimate">第 ${info.head + 1}–${info.tail + 1} 条 / 共 ${info.vis.length} 条</em></div>
+                <div class="video-range-grid">
+                  <label class="video-range" for="videoHead">
+                    <span>开头</span>
+                    <select id="videoHead" class="settings-input video-select">${options}</select>
+                  </label>
+                  <label class="video-range" for="videoTail">
+                    <span>结尾</span>
+                    <select id="videoTail" class="settings-input video-select">${options}</select>
+                  </label>
+                </div>
+                <div class="video-range-hint">只播放所选开头到结尾之间的消息，范围外的内容不会出现在视频里。</div>
+              </div>
+              <div class="video-section">
+                <div class="video-label">视频 UI 风格</div>
+                <div class="video-style-list">${styleList}</div>
+              </div>
+              <div class="video-section">
+                <div class="video-label">播放节奏</div>
+                <div class="video-speed-row">
+                  ${icon('i-play')}
+                  <input id="videoInterval" class="settings-input" type="number" min="300" max="10000" step="100" value="${state.replayInterval}" inputmode="numeric" aria-label="每条消息的毫秒数">
+                  <span>毫秒 / 条</span>
+                </div>
+                <div class="video-range-hint" id="videoSummary">共 ${info.picked.length} 条 · 预计 ${(totalMs / 1000).toFixed(1)} 秒</div>
+              </div>
+            </div>
+            <div class="video-actions">
+              <button type="button" class="rename-cancel" data-action="close-modal">取消</button>
+              <button type="button" class="video-go" id="videoGenerate" data-action="video-generate">${icon('i-play')}生成视频</button>
+            </div>
+          </div>
+        </div>`;
+      const headSel = $('#videoHead');
+      const tailSel = $('#videoTail');
+      if (headSel) headSel.value = String(info.head);
+      if (tailSel) tailSel.value = String(info.tail);
       return;
     }
 
@@ -3111,13 +3691,13 @@
           <div class="modal-head">
             <div>
               <div class="modal-title">关于 Altalk</div>
-              <div class="modal-sub">Preview 0.4.4</div>
+              <div class="modal-sub">Preview 0.4.5</div>
             </div>
             <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
           </div>
           <div class="modal-body about-body">
             <p>Altalk 是一个多作品角色聊天与剧情创作工具。先选角色，再写对话，最后导出成可以分享的图或视频。</p>
-            <p>当前版本是 <b>0.4.4 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
+            <p>当前版本是 <b>0.4.5 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
             <ul class="about-list">
               ${GAMES.map((g) => `<li style="--gc:${g.color}"><span class="swatch"></span>${esc(g.name)}<b>${esc(g.source)}</b></li>`).join('')}
             </ul>
@@ -3232,7 +3812,7 @@
         <p><b>M3 · 可动</b>：时间轴播放器、视频 / GIF 导出、BGM 与音效。</p>
         <p><b>M4 · 可扩展</b>：AI 剧本工坊、更多游戏数据包、桌面与移动端打包。</p>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Preview 0.4.4 · 仅本地保存</div>
+      <div class="version-row"><span class="version-dot"></span>Preview 0.4.5 · 仅本地保存</div>
     </div></div>`;
   }
 
@@ -3251,7 +3831,7 @@
       <div class="about-block">
         <p>立绘与角色数据来自公开资料站：Kivo / BlueArcbox（蔚蓝档案）、Enka Network（原神）、StarRailRes（星穹铁道）、Atlas Academy（FGO）、Aceship（明日方舟）、AniList / Kitsu（Vocaloid 与番剧）、SEGA 官方素材（PJSK）、mc-heads / Minotar（MC）。</p>
         <p>角色形象、名称与相关设定版权归各作品及权利方所有。Altalk 是非官方同人工具，仅供学习交流，禁止商业使用。</p>
-        <p>当前是 <b>0.4.4 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
+        <p>当前是 <b>0.4.5 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
       </div>
       <div class="pill-row">
         <span class="pill">Vanilla JS</span>
@@ -3259,7 +3839,7 @@
         <span class="pill">Local-first</span>
         <span class="pill">Blueaka</span>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.4.4 · 2026.12</div>
+      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.4.5 · 2026.12</div>
     </div></div>`;
   }
 
@@ -3395,7 +3975,7 @@
             </div>
             <div class="auth-quote">「老师，今天也一起偷懒吧。」<span>— 星野 · 阿拜多斯</span></div>
           </div>
-          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.4.4</span></div>
+          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.4.5</span></div>
         </aside>
 
         <main class="auth-panel">
@@ -4286,6 +4866,18 @@
       case 'replay':
         toggleReplay();
         break;
+      case 'video-style':
+        state.videoStyle = el.dataset.style === 'altalk' ? 'altalk' : 'momotalk';
+        try {
+          localStorage.setItem(VIDEO_STYLE_KEY, state.videoStyle);
+        } catch (e) {
+          /* ignore */
+        }
+        renderOverlay();
+        break;
+      case 'video-generate':
+        startVideoGeneration();
+        break;
       case 'ai-settings':
         closeMenus();
         openAiSettings();
@@ -4482,12 +5074,22 @@
     document.addEventListener('keydown', onKeydown);
     document.addEventListener('input', (e) => {
       const t = e.target;
-      if (!t || (t.id !== 'replayInterval' && t.id !== 'replayIntervalSetting')) return;
+      if (!t) return;
+      if (t.id === 'videoHead' || t.id === 'videoTail') {
+        onVideoRangeInput(t);
+        return;
+      }
+      if (t.id !== 'replayInterval' && t.id !== 'replayIntervalSetting' && t.id !== 'videoInterval') return;
       applyReplayInterval(t.value, t);
     });
     document.addEventListener('change', (e) => {
       const t = e.target;
-      if (!t || (t.id !== 'replayInterval' && t.id !== 'replayIntervalSetting')) return;
+      if (!t) return;
+      if (t.id === 'videoHead' || t.id === 'videoTail') {
+        onVideoRangeInput(t);
+        return;
+      }
+      if (t.id !== 'replayInterval' && t.id !== 'replayIntervalSetting' && t.id !== 'videoInterval') return;
       if (!applyReplayInterval(t.value, t)) t.value = String(state.replayInterval);
     });
     document.addEventListener('click', onAuthClick);

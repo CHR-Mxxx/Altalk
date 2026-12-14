@@ -5169,3 +5169,314 @@ label.settings-range {
   width: 13px;
   height: 13px;
 }
+
+/* ---------------- 生成对话视频弹窗 ---------------- */
+.modal.video-modal {
+  width: min(680px, 100%);
+  max-height: min(88vh, 880px);
+}
+.video-body {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 4px 22px 18px;
+  overflow-y: auto;
+}
+.video-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.video-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink-2);
+}
+.video-label em {
+  font-style: normal;
+  font-weight: 600;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.video-range-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.video-range {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  min-width: 0;
+}
+.video-select {
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 13px;
+  outline: none;
+  text-align: left;
+}
+.video-select:focus {
+  border-color: #9db7fa;
+  box-shadow: 0 0 0 4px rgba(59, 110, 246, 0.1);
+}
+.video-range-hint {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.video-style-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.video-style {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+  min-width: 0;
+}
+.video-style:hover {
+  border-color: #c3d2fb;
+}
+.video-style.active {
+  border-color: var(--accent);
+  background: #f6f9ff;
+  box-shadow: 0 0 0 3px rgba(59, 110, 246, 0.09);
+}
+.video-style-thumb {
+  position: relative;
+  width: 72px;
+  height: 92px;
+  border-radius: 10px;
+  flex: none;
+  overflow: hidden;
+  background: #f5f8fb;
+  border: 1px solid var(--line);
+}
+.video-style-thumb.altalk {
+  background: linear-gradient(160deg, #fbf6ec, #f1e7d7);
+}
+.video-style-thumb i {
+  position: absolute;
+  display: block;
+}
+.video-style-thumb .vst-head {
+  left: 8px;
+  top: 8px;
+  width: 56px;
+  height: 14px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.9);
+  box-shadow: 0 1px 2px rgba(20, 30, 50, 0.12);
+}
+.video-style-thumb .vst-bubble {
+  height: 12px;
+  border-radius: 6px;
+}
+.video-style-thumb .vst-bubble.them {
+  left: 8px;
+  top: 34px;
+  width: 40px;
+  background: #4b5a6f;
+}
+.video-style-thumb .vst-bubble.me {
+  right: 8px;
+  top: 52px;
+  width: 38px;
+  background: #4a8ac6;
+}
+.video-style-thumb .vst-bubble.them.short {
+  left: 8px;
+  top: 70px;
+  width: 28px;
+  background: #4b5a6f;
+}
+.video-style-thumb.altalk .vst-bubble.them {
+  background: #fff;
+  box-shadow: 0 2px 4px rgba(80, 55, 25, 0.18);
+}
+.video-style-thumb.altalk .vst-bubble.me {
+  background: linear-gradient(135deg, #3b6ef6, #2348b8);
+}
+.video-style-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.video-style-copy strong {
+  font-size: 12.5px;
+  color: var(--ink);
+  line-height: 1.3;
+}
+.video-style-copy small {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+.video-style-check {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  display: none;
+  align-items: center;
+  justify-content: center;
+}
+.video-style-check .icon {
+  width: 11px;
+  height: 11px;
+}
+.video-style.active .video-style-check {
+  display: flex;
+}
+.video-speed-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.video-speed-row .icon {
+  width: 13px;
+  height: 13px;
+  color: var(--accent);
+}
+.video-speed-row .settings-input {
+  width: 100px;
+  height: 36px;
+  font-size: 13px;
+  text-align: right;
+  background: #fff;
+}
+.video-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 22px 18px;
+  border-top: 1px solid var(--line);
+}
+.video-actions button {
+  height: 40px;
+  padding: 0 20px;
+  border-radius: 11px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+.video-actions .video-go {
+  border: 0;
+  background: var(--accent);
+  color: #fff;
+}
+.video-actions .video-go:hover {
+  background: #2f5ee0;
+}
+.video-actions .video-go .icon {
+  width: 13px;
+  height: 13px;
+}
+.video-actions .rename-cancel {
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+}
+.video-actions .rename-cancel:hover {
+  background: var(--soft);
+}
+.video-banner {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.video-banner .video-progress {
+  display: inline-block;
+  width: 84px;
+  height: 5px;
+  border-radius: 999px;
+  background: #f3d3de;
+  overflow: hidden;
+  margin-left: 4px;
+  vertical-align: middle;
+}
+.video-banner .video-progress i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: #e04b72;
+  transition: width 0.15s linear;
+}
+@media (max-width: 560px) {
+  .video-body {
+    padding: 4px 14px 14px;
+    gap: 14px;
+  }
+  .video-range-grid,
+  .video-style-list {
+    grid-template-columns: 1fr;
+  }
+  .video-actions {
+    padding: 12px 14px 14px;
+  }
+  .video-style-thumb {
+    width: 56px;
+    height: 72px;
+  }
+  .video-style-thumb .vst-head {
+    width: 40px;
+    height: 10px;
+    top: 6px;
+    left: 6px;
+  }
+  .video-style-thumb .vst-bubble.them {
+    left: 6px;
+    top: 25px;
+    width: 30px;
+    height: 9px;
+  }
+  .video-style-thumb .vst-bubble.me {
+    right: 6px;
+    top: 40px;
+    width: 28px;
+    height: 9px;
+  }
+  .video-style-thumb .vst-bubble.them.short {
+    left: 6px;
+    top: 54px;
+    width: 20px;
+    height: 9px;
+  }
+  .video-select {
+    font-size: 16px;
+  }
+}
