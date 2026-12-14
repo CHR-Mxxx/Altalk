@@ -1432,31 +1432,59 @@ img {
 .msg-system {
   display: flex;
   justify-content: center;
-  margin: 14px 0;
+  margin: 15px 0;
 }
-.msg-system span {
-  display: inline-flex;
+.msg-system .narration-card {
+  position: relative;
+  width: min(560px, 92%);
+  padding: 9px 14px 10px 14px;
+  border: 1px solid #f0dca2;
+  border-left: 3px solid #e0aa2e;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(255, 251, 235, 0.97), rgba(255, 246, 216, 0.92));
+  box-shadow: 0 3px 12px rgba(176, 138, 36, 0.1);
+  backdrop-filter: blur(4px);
+}
+.msg-system .narration-head {
+  display: flex;
   align-items: center;
   gap: 5px;
-  height: 24px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.8);
-  border: 1px solid var(--line);
-  color: #8a9099;
-  font-size: 10.5px;
-  backdrop-filter: blur(6px);
+  color: #a97b18;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
 }
-.msg-system .icon {
+.msg-system .narration-head .icon {
   width: 12px;
   height: 12px;
 }
+.msg-system .narration-head b {
+  font-weight: 800;
+  letter-spacing: 0.14em;
+}
 .msg-system .sys-time {
   font-style: normal;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
-  opacity: 0.62;
-  margin-right: 1px;
+  opacity: 0.65;
+  margin-left: 2px;
+}
+.msg-system .narration-text {
+  margin-top: 3px;
+  color: #5a450e;
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.msg-system .msg-actions {
+  top: -9px;
+  right: -4px;
+}
+.msg-system:hover .msg-actions,
+.msg-system .msg-actions:focus-within {
+  opacity: 1;
+  transform: translateY(0);
 }
 
 /* empty chat */
@@ -1612,6 +1640,14 @@ img {
 .speaker-chip .mini-ico .icon {
   width: 13px;
   height: 13px;
+}
+.speaker-chip[data-action="group-member-add"] .mini-ico {
+  background: #e9f7ef;
+  color: #1c7c49;
+}
+.speaker-chip[data-action="group-member-kick"] .mini-ico {
+  background: #fef1f0;
+  color: #c0392b;
 }
 .speaker-chip:hover {
   background: #f8f9fb;
@@ -4661,6 +4697,110 @@ body.auth-mode .app {
 }
 .group-add-modal .group-body {
   padding-top: 4px;
+}
+.member-actor-block {
+  flex: none;
+  padding: 12px 18px 0;
+}
+.member-actor-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 7px;
+  color: #4b5563;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.member-actor-label span {
+  color: #9aa3b2;
+  font-weight: 400;
+  font-size: 10.5px;
+}
+.actor-chips {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+.actor-chips::-webkit-scrollbar {
+  display: none;
+}
+.actor-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 11px 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  cursor: pointer;
+}
+.actor-chip:hover {
+  background: #f8f9fb;
+}
+.actor-chip.active {
+  border-color: #9db7fa;
+  background: #eef3ff;
+  box-shadow: 0 0 0 2px rgba(59, 110, 246, 0.1);
+}
+.actor-chip .avatar {
+  width: 26px;
+  height: 26px;
+}
+.actor-chip-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  line-height: 1.2;
+  gap: 1px;
+}
+.actor-chip-copy b {
+  max-width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #1d2129;
+}
+.actor-chip-copy small {
+  font-size: 9.5px;
+  font-weight: 500;
+  color: #98a1b3;
+}
+.member-modal .modal-search {
+  margin-top: 10px;
+}
+.member-kick-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 2px 0 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #fbf7ee;
+  color: #8a6d2f;
+  font-size: 11px;
+  line-height: 1.5;
+}
+.member-kick-hint .icon {
+  width: 13px;
+  height: 13px;
+  margin-top: 1px;
+  flex: none;
+}
+.member-kick-item {
+  position: relative;
+}
+.group-create.is-danger {
+  background: var(--danger);
+  box-shadow: 0 4px 12px rgba(240, 68, 56, 0.2);
+}
+.group-create.is-danger:hover {
+  background: #d92d20;
 }
 .edit-msg-modal .rename-field textarea {
   min-height: 112px;

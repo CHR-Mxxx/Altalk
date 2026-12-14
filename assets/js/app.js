@@ -167,6 +167,12 @@
     editMsgError: '',
     groupRenameValue: '',
     groupRenameError: '',
+    memberAddActor: 'me',
+    memberAddSelected: [],
+    memberAddGame: 'all',
+    memberAddQuery: '',
+    memberKickActor: 'me',
+    memberKickTarget: '',
     infoId: null
   };
 
@@ -649,7 +655,7 @@
       <button class="settings-row" data-action="about">
         <span class="settings-icon">${icon('i-info')}</span>
         <span class="settings-label">关于 Altalk</span>
-        <span class="settings-value">0.4.3</span>
+        <span class="settings-value">0.4.4</span>
         ${icon('i-chevron', 'chev')}
       </button>
       <button class="settings-row danger" data-action="reset">
@@ -748,7 +754,11 @@
       `<button class="speaker-chip is-special ${state.speaker === sp ? 'active' : ''}" data-action="speaker" data-speaker="${sp}" title="${title}">
         <span class="mini-ico">${icon(ico)}</span><span class="chip-label">${label}</span>
       </button>`;
-    return `${me}${members}<span class="speaker-sep"></span>${special('story', 'i-book', '羁绊', '羁绊剧情')}${special('choice', 'i-check', '回复', '回复选项')}${special('system', 'i-bell', '系统', '系统消息')}`;
+    const manage = (act, ico, label, title) =>
+      `<button class="speaker-chip is-special is-manage" data-action="${act}" title="${title}">
+        <span class="mini-ico">${icon(ico)}</span><span class="chip-label">${label}</span>
+      </button>`;
+    return `${me}${members}<span class="speaker-sep"></span>${special('story', 'i-book', '羁绊', '羁绊剧情')}${special('choice', 'i-check', '回复', '回复选项')}${special('system', 'i-bell', '系统', '系统消息')}<span class="speaker-sep"></span>${manage('group-member-add', 'i-user-plus', '加人', '成员加入：选择谁把谁拉进群')}${manage('group-member-kick', 'i-user-minus', '踢人', '成员删除：选择谁把谁踢出群')}`;
   }
 
   function renderChat(s, detail) {
@@ -880,7 +890,13 @@
     for (const m of visibleMessages) {
       if (roleNoticesHidden(s) && isRoleNotice(m)) continue;
       if (m.kind === 'system') {
-        html += `<div class="msg-system"><span>${icon('i-bell')}${m.time ? `<em class="sys-time">${esc(m.time)}</em>` : ''}${esc(m.text)}</span></div>`;
+        html += `<div class="msg-system" data-msg-id="${esc(m.id)}">
+          <div class="narration-card">
+            <div class="narration-head">${icon('i-bell')}<b>旁白</b>${m.time ? `<em class="sys-time">${esc(m.time)}</em>` : ''}</div>
+            <div class="narration-text">${esc(m.text)}</div>
+            ${messageActionsHTML(m)}
+          </div>
+        </div>`;
         prev = null;
         continue;
       }
@@ -914,10 +930,11 @@
   }
 
   function messageActionsHTML(m) {
-    const editable = m.kind !== 'sticker' && m.kind !== 'image';
+    const isNarration = m.kind === 'system';
+    const editable = m.kind !== 'sticker' && m.kind !== 'image' && !isNarration;
     return `<div class="msg-actions">
       ${editable ? `<button class="msg-edit" data-action="edit-msg" data-id="${esc(m.id)}" title="修改这段文字" aria-label="修改文字">${icon('i-edit')}</button>` : ''}
-      <button class="msg-delete" data-action="delete-msg" data-id="${esc(m.id)}" title="删除这条消息" aria-label="删除消息">${icon('i-trash')}</button>
+      <button class="msg-delete" data-action="delete-msg" data-id="${esc(m.id)}" title="${isNarration ? '删除这条旁白' : '删除这条消息'}" aria-label="${isNarration ? '删除旁白' : '删除消息'}">${icon('i-trash')}</button>
     </div>`;
   }
 
@@ -1692,6 +1709,288 @@
     save();
     renderAll();
     toast(`已将 ${names} 拉进群`);
+  }
+
+  /* ---------------- member join / kick through narration ---------------- */
+  function memberActorChip(a, kind) {
+    const active = kind === 'add' ? state.memberAddActor === a.id : state.memberKickActor === a.id;
+    const action = kind === 'add' ? 'member-add-actor' : 'member-kick-actor';
+    const av =
+      a.id === 'me'
+        ? `<span class="avatar av-24" style="--gc-soft:#FFE7EF;--gc-header:#A06A86"><span class="initial">${esc(profileInitial())}</span></span>`
+        : avatarHTML(a.char, 'av-24');
+    return `<button type="button" class="actor-chip ${active ? 'active' : ''}" data-action="${action}" data-id="${esc(a.id)}" aria-pressed="${active ? 'true' : 'false'}" title="${esc(a.name)} · ${esc(a.roleLabel)}">
+      ${av}<span class="actor-chip-copy"><b>${esc(a.name)}</b><small>${esc(a.roleLabel)}</small></span>
+    </button>`;
+  }
+
+  function memberAddActorOptions(s) {
+    return [{ id: 'me', name: meLabel(), roleLabel: '群主' }].concat(
+      membersOf(s).map((c) => ({ id: c.id, name: c.name, roleLabel: groupRoleLabel(s, c.id), char: c }))
+    );
+  }
+
+  function memberKickActorOptions(s) {
+    const list = [{ id: 'me', name: meLabel(), roleLabel: '群主' }];
+    if (s.owner && s.owner !== 'me' && s.members.includes(s.owner) && CHAR_MAP[s.owner]) {
+      list.push({ id: s.owner, name: CHAR_MAP[s.owner].name, roleLabel: '名义群主', char: CHAR_MAP[s.owner] });
+    }
+    s.admins.forEach((id) => {
+      if (id === s.owner || !s.members.includes(id) || !CHAR_MAP[id]) return;
+      list.push({ id, name: CHAR_MAP[id].name, roleLabel: '管理员', char: CHAR_MAP[id] });
+    });
+    return list;
+  }
+
+  function actorNameOf(id) {
+    if (id && id !== 'me' && CHAR_MAP[id]) return CHAR_MAP[id].name;
+    return meLabel();
+  }
+
+  function openMemberAdd() {
+    const s = activeSession();
+    if (!s || !isGroup(s)) return;
+    stopReplay(true);
+    closeMenus();
+    state.infoId = s.id;
+    state.memberAddSelected = [];
+    state.memberAddGame = 'all';
+    state.memberAddQuery = '';
+    const sp = String(state.speaker || '');
+    state.memberAddActor = sp.indexOf('char:') === 0 && s.members.includes(sp.slice(5)) ? sp.slice(5) : 'me';
+    state.modal = 'member-add';
+    renderOverlay();
+  }
+
+  function renderMemberAddActors() {
+    const host = $('#memberAddActors');
+    if (!host) return;
+    const s = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+    if (!s || !isGroup(s)) return;
+    host.innerHTML = memberAddActorOptions(s).map((a) => memberActorChip(a, 'add')).join('');
+  }
+
+  function memberAddCandidates() {
+    const s = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+    if (!s || !isGroup(s)) return [];
+    const have = new Set(s.members);
+    const q = state.memberAddQuery.trim().toLowerCase();
+    return CHARACTERS.filter((c) => {
+      if (have.has(c.id)) return false;
+      if (state.memberAddGame !== 'all' && c.game !== state.memberAddGame) return false;
+      if (!q) return true;
+      const g = GAME_MAP[c.game];
+      return (
+        c.name.toLowerCase().includes(q) ||
+        (c.tag || '').toLowerCase().includes(q) ||
+        (c.section || '').toLowerCase().includes(q) ||
+        (g ? g.name.toLowerCase().includes(q) : false)
+      );
+    });
+  }
+
+  function renderMemberAddTabs() {
+    const host = $('#memberAddTabs');
+    if (!host) return;
+    host.innerHTML =
+      `<button class="picker-tab ${state.memberAddGame === 'all' ? 'active' : ''}" data-action="member-add-game" data-game="all" style="--gc:#b9bfc9"><span class="dot"></span>全部</button>` +
+      GAMES.map(
+        (g) =>
+          `<button class="picker-tab ${state.memberAddGame === g.id ? 'active' : ''}" data-action="member-add-game" data-game="${g.id}" style="--gc:${g.color}" title="${esc(g.name)}"><span class="dot"></span>${esc(gameLabel(g))}</button>`
+      ).join('');
+  }
+
+  function renderMemberAddGrid() {
+    const host = $('#memberAddGrid');
+    if (!host) return;
+    const list = memberAddCandidates();
+    if (!list.length) {
+      host.innerHTML = `<div class="picker-empty">没有更多可加入的角色</div>`;
+      updateMemberAddModal();
+      return;
+    }
+    host.innerHTML = list
+      .map((c) => {
+        const g = gameOf(c);
+        const picked = state.memberAddSelected.includes(c.id);
+        return `<button type="button" class="pick-item add-item ${picked ? 'checked' : ''}" data-action="member-add-pick" data-char="${c.id}" aria-pressed="${picked ? 'true' : 'false'}">
+          <span class="pick-check" style="${picked ? '' : 'display:none'}">${icon('i-check')}</span>
+          ${avatarHTML(c, '')}
+          <span class="pick-name">${esc(c.name)}</span>
+          <span class="pick-tag">${esc(c.section || gameLabel(g))}</span>
+        </button>`;
+      })
+      .join('');
+    updateMemberAddModal();
+  }
+
+  function updateMemberAddModal() {
+    const count = state.memberAddSelected.length;
+    const cnt = $('#memberAddCount');
+    if (cnt) cnt.textContent = count ? `已选 ${count} 位` : '选择要拉进群的角色';
+    const btn = $('#memberAddConfirm');
+    if (btn) {
+      btn.disabled = count === 0;
+      btn.textContent = count ? `加入 ${count} 位` : '加入';
+    }
+  }
+
+  function toggleMemberAddPick(charId) {
+    const i = state.memberAddSelected.indexOf(charId);
+    if (i >= 0) state.memberAddSelected.splice(i, 1);
+    else state.memberAddSelected.push(charId);
+    const el = document.querySelector(`#memberAddGrid .add-item[data-char="${charId}"]`);
+    if (el) {
+      const on = state.memberAddSelected.includes(charId);
+      el.classList.toggle('checked', on);
+      el.setAttribute('aria-pressed', on ? 'true' : 'false');
+      const chk = el.querySelector('.pick-check');
+      if (chk) chk.style.display = on ? '' : 'none';
+    }
+    updateMemberAddModal();
+  }
+
+  function confirmMemberAdd() {
+    const s = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+    if (!s || !isGroup(s)) return;
+    const ids = state.memberAddSelected.slice();
+    const actorId = state.memberAddActor;
+    if (!ids.length) return;
+    if (actorId !== 'me' && !s.members.includes(actorId)) {
+      toast('操作者已经不在群里了，请重新选择。');
+      return;
+    }
+    const have = new Set(s.members);
+    const fresh = ids.filter((id) => CHAR_MAP[id] && !have.has(id));
+    if (!fresh.length) {
+      toast('这些角色已经在群里了。');
+      return;
+    }
+    const actorName = actorNameOf(actorId);
+    const names = fresh.map((id) => CHAR_MAP[id].name).join('、');
+    s.members = s.members.concat(fresh);
+    s.messages.push({
+      id: 'm' + uid(),
+      from: 'system',
+      kind: 'system',
+      text: `${actorName} 将 ${names} 拉进了群`,
+      time: nowTime()
+    });
+    s.time = '刚刚';
+    s.preview = previewText(s);
+    closeModal();
+    save();
+    renderAll();
+    toast(`${actorName} 将 ${names} 拉进了群`);
+  }
+
+  function openMemberKick() {
+    const s = activeSession();
+    if (!s || !isGroup(s)) return;
+    stopReplay(true);
+    closeMenus();
+    state.infoId = s.id;
+    state.memberKickTarget = '';
+    const opts = memberKickActorOptions(s);
+    const sp = String(state.speaker || '');
+    const cur = sp.indexOf('char:') === 0 ? sp.slice(5) : '';
+    state.memberKickActor = opts.some((a) => a.id === cur) ? cur : 'me';
+    state.modal = 'member-kick';
+    renderOverlay();
+  }
+
+  function renderMemberKickActors() {
+    const host = $('#memberKickActors');
+    if (!host) return;
+    const s = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+    if (!s || !isGroup(s)) return;
+    host.innerHTML = memberKickActorOptions(s).map((a) => memberActorChip(a, 'kick')).join('');
+  }
+
+  function memberKickCandidates() {
+    const s = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+    if (!s || !isGroup(s)) return [];
+    return membersOf(s).filter((c) => c.id !== state.memberKickActor);
+  }
+
+  function renderMemberKickGrid() {
+    const host = $('#memberKickGrid');
+    if (!host) return;
+    const s = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+    if (!s || !isGroup(s)) return;
+    const list = memberKickCandidates();
+    if (!list.length) {
+      host.innerHTML = `<div class="picker-empty" style="grid-column:1/-1">没有可以踢出的成员</div>`;
+      updateMemberKickModal();
+      return;
+    }
+    host.innerHTML = list
+      .map((c) => {
+        const picked = state.memberKickTarget === c.id;
+        return `<button type="button" class="pick-item member-kick-item ${picked ? 'checked' : ''}" data-action="member-kick-target" data-char="${c.id}" aria-pressed="${picked ? 'true' : 'false'}">
+          <span class="pick-check" style="${picked ? '' : 'display:none'}">${icon('i-check')}</span>
+          ${avatarHTML(c, '')}
+          <span class="pick-name">${esc(c.name)}</span>
+          <span class="pick-tag">${esc(groupRoleLabel(s, c.id))}</span>
+        </button>`;
+      })
+      .join('');
+    updateMemberKickModal();
+  }
+
+  function updateMemberKickModal() {
+    const s = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+    if (!s || !isGroup(s)) return;
+    const cnt = $('#memberKickCount');
+    const btn = $('#memberKickConfirm');
+    const tooFew = s.members.length <= 1;
+    const target = CHAR_MAP[state.memberKickTarget];
+    if (cnt) cnt.textContent = tooFew ? '群聊至少保留一位成员' : target ? `将踢出 ${target.name}` : '选择要踢出的成员';
+    if (btn) {
+      btn.disabled = tooFew || !target;
+      btn.textContent = target && !tooFew ? `踢出 ${target.name}` : '踢出';
+    }
+  }
+
+  function confirmMemberKick() {
+    const s = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+    if (!s || !isGroup(s)) return;
+    const targetId = state.memberKickTarget;
+    const c = CHAR_MAP[targetId];
+    const actorId = state.memberKickActor;
+    if (!c || !s.members.includes(targetId)) return;
+    if (s.members.length <= 1) {
+      toast('群聊至少保留一位成员。');
+      return;
+    }
+    const allowed = memberKickActorOptions(s).some((a) => a.id === actorId);
+    if (!allowed) {
+      toast('操作者已经不具备踢人身份，请重新选择。');
+      return;
+    }
+    if (actorId === targetId) {
+      toast('不能把自己踢出群。');
+      return;
+    }
+    const actorName = actorNameOf(actorId);
+    s.members = s.members.filter((id) => id !== targetId);
+    s.admins = s.admins.filter((id) => id !== targetId);
+    if (s.owner === targetId) s.owner = 'me';
+    if (s.char === targetId) s.char = s.members[0];
+    if (state.speaker === 'char:' + targetId) state.speaker = 'me';
+    s.messages.push({
+      id: 'm' + uid(),
+      from: 'system',
+      kind: 'system',
+      text: `${actorName} 将 ${c.name} 踢出了群`,
+      time: nowTime()
+    });
+    s.time = '刚刚';
+    s.preview = previewText(s);
+    closeModal();
+    save();
+    renderAll();
+    toast(`${actorName} 将 ${c.name} 踢出了群`);
   }
 
   /* ---------------- message editing / replay ---------------- */
@@ -2524,6 +2823,94 @@
       return;
     }
 
+    if (state.modal === 'member-add') {
+      const info = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+      if (!info || !isGroup(info)) {
+        closeModal();
+        return;
+      }
+      root.innerHTML = `
+        <div class="overlay" data-action="overlay-close">
+          <div class="modal group-add-modal member-modal" role="dialog" aria-modal="true" aria-label="成员加入">
+            <div class="modal-head">
+              <div>
+                <div class="modal-title">成员加入</div>
+                <div class="modal-sub">选择谁把谁拉进「${esc(info.title)}」；确认后成员会真正加入，并生成一条带时间的旁白</div>
+              </div>
+              <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
+            </div>
+            <div class="member-actor-block">
+              <div class="member-actor-label">谁来拉人 <span>我，或群里的任意成员</span></div>
+              <div class="actor-chips" id="memberAddActors"></div>
+            </div>
+            <label class="modal-search">
+              ${icon('i-search')}
+              <input id="memberAddSearch" type="text" placeholder="搜索角色、阵营或作品" autocomplete="off" spellcheck="false" value="${esc(state.memberAddQuery)}">
+            </label>
+            <div class="picker-tabs" id="memberAddTabs"></div>
+            <div class="modal-body group-body"><div class="picker-grid" id="memberAddGrid"></div></div>
+            <div class="group-foot">
+              <span class="group-count" id="memberAddCount"></span>
+              <div class="group-foot-actions">
+                <button type="button" class="rename-cancel" data-action="close-modal">取消</button>
+                <button type="button" class="group-create" id="memberAddConfirm" data-action="confirm-member-add" disabled>加入</button>
+              </div>
+            </div>
+          </div>
+        </div>`;
+      renderMemberAddActors();
+      renderMemberAddTabs();
+      renderMemberAddGrid();
+      updateMemberAddModal();
+      const search = $('#memberAddSearch');
+      if (search) {
+        search.addEventListener('input', () => {
+          state.memberAddQuery = search.value;
+          renderMemberAddGrid();
+        });
+      }
+      return;
+    }
+
+    if (state.modal === 'member-kick') {
+      const info = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+      if (!info || !isGroup(info)) {
+        closeModal();
+        return;
+      }
+      root.innerHTML = `
+        <div class="overlay" data-action="overlay-close">
+          <div class="modal group-add-modal member-modal" role="dialog" aria-modal="true" aria-label="成员删除">
+            <div class="modal-head">
+              <div>
+                <div class="modal-title">成员删除</div>
+                <div class="modal-sub">选择谁把谁踢出「${esc(info.title)}」；确认后成员会被移出群聊，并生成一条带时间的旁白</div>
+              </div>
+              <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
+            </div>
+            <div class="member-actor-block">
+              <div class="member-actor-label">谁来踢出 <span>我、名义群主或管理员</span></div>
+              <div class="actor-chips" id="memberKickActors"></div>
+            </div>
+            <div class="modal-body group-body">
+              <div class="member-kick-hint">${icon('i-info')}被踢出的成员会从群成员里移除；它发过的消息仍会保留在聊天记录里。</div>
+              <div class="picker-grid" id="memberKickGrid"></div>
+            </div>
+            <div class="group-foot">
+              <span class="group-count" id="memberKickCount"></span>
+              <div class="group-foot-actions">
+                <button type="button" class="rename-cancel" data-action="close-modal">取消</button>
+                <button type="button" class="group-create is-danger" id="memberKickConfirm" data-action="confirm-member-kick" disabled>踢出</button>
+              </div>
+            </div>
+          </div>
+        </div>`;
+      renderMemberKickActors();
+      renderMemberKickGrid();
+      updateMemberKickModal();
+      return;
+    }
+
     if (state.modal === 'delete-msg') {
       const session = activeSession();
       const message = session && session.messages.find((m) => m.id === state.deleteMsgId);
@@ -2533,19 +2920,20 @@
       }
       const isStory = message.kind === 'story';
       const isChoice = message.kind === 'choice';
+      const isSystem = message.kind === 'system';
       root.innerHTML = `
         <div class="overlay" data-action="overlay-close">
           <div class="modal small danger-modal" role="dialog" aria-modal="true" aria-label="删除消息确认">
             <div class="danger-head">
               <div class="danger-icon">${icon('i-trash')}</div>
               <div>
-                <div class="modal-title">${isStory ? '删除这段羁绊剧情？' : isChoice ? '删除这条回复选项？' : '删除这条消息？'}</div>
+                <div class="modal-title">${isStory ? '删除这段羁绊剧情？' : isChoice ? '删除这条回复选项？' : isSystem ? '删除这条旁白？' : '删除这条消息？'}</div>
                 <div class="modal-sub">删除后无法恢复，也不会影响其他消息。</div>
               </div>
               <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
             </div>
             <div class="danger-preview">${esc(messageDeleteSummary(message))}</div>
-            <div class="danger-hint">${isStory ? '羁绊卡片会从对话里移除，角色本身不会删除。' : isChoice ? '这条回复选项会从对话里移除，已经选过的回复不受影响。' : '这条消息会从对话里移除，角色和聊天记录仍然保留。'}</div>
+            <div class="danger-hint">${isStory ? '羁绊卡片会从对话里移除，角色本身不会删除。' : isChoice ? '这条回复选项会从对话里移除，已经选过的回复不受影响。' : isSystem ? '旁白只是对话里的文字，删除它不会删除角色、成员或群聊设置。' : '这条消息会从对话里移除，角色和聊天记录仍然保留。'}</div>
             <div class="rename-actions danger-actions">
               <button type="button" class="rename-cancel" data-action="close-modal">取消</button>
               <button type="button" class="danger-confirm" data-action="confirm-delete-msg">删除</button>
@@ -2723,13 +3111,13 @@
           <div class="modal-head">
             <div>
               <div class="modal-title">关于 Altalk</div>
-              <div class="modal-sub">Preview 0.4.3</div>
+              <div class="modal-sub">Preview 0.4.4</div>
             </div>
             <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
           </div>
           <div class="modal-body about-body">
             <p>Altalk 是一个多作品角色聊天与剧情创作工具。先选角色，再写对话，最后导出成可以分享的图或视频。</p>
-            <p>当前版本是 <b>0.4.3 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
+            <p>当前版本是 <b>0.4.4 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
             <ul class="about-list">
               ${GAMES.map((g) => `<li style="--gc:${g.color}"><span class="swatch"></span>${esc(g.name)}<b>${esc(g.source)}</b></li>`).join('')}
             </ul>
@@ -2844,7 +3232,7 @@
         <p><b>M3 · 可动</b>：时间轴播放器、视频 / GIF 导出、BGM 与音效。</p>
         <p><b>M4 · 可扩展</b>：AI 剧本工坊、更多游戏数据包、桌面与移动端打包。</p>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Preview 0.4.3 · 仅本地保存</div>
+      <div class="version-row"><span class="version-dot"></span>Preview 0.4.4 · 仅本地保存</div>
     </div></div>`;
   }
 
@@ -2863,7 +3251,7 @@
       <div class="about-block">
         <p>立绘与角色数据来自公开资料站：Kivo / BlueArcbox（蔚蓝档案）、Enka Network（原神）、StarRailRes（星穹铁道）、Atlas Academy（FGO）、Aceship（明日方舟）、AniList / Kitsu（Vocaloid 与番剧）、SEGA 官方素材（PJSK）、mc-heads / Minotar（MC）。</p>
         <p>角色形象、名称与相关设定版权归各作品及权利方所有。Altalk 是非官方同人工具，仅供学习交流，禁止商业使用。</p>
-        <p>当前是 <b>0.4.3 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
+        <p>当前是 <b>0.4.4 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
       </div>
       <div class="pill-row">
         <span class="pill">Vanilla JS</span>
@@ -2871,7 +3259,7 @@
         <span class="pill">Local-first</span>
         <span class="pill">Blueaka</span>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.4.3 · 2026.12</div>
+      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.4.4 · 2026.12</div>
     </div></div>`;
   }
 
@@ -3007,7 +3395,7 @@
             </div>
             <div class="auth-quote">「老师，今天也一起偷懒吧。」<span>— 星野 · 阿拜多斯</span></div>
           </div>
-          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.4.3</span></div>
+          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.4.4</span></div>
         </aside>
 
         <main class="auth-panel">
@@ -3827,6 +4215,40 @@
         break;
       case 'confirm-group-add':
         confirmGroupAdd();
+        break;
+      case 'group-member-add':
+        openMemberAdd();
+        break;
+      case 'group-member-kick':
+        openMemberKick();
+        break;
+      case 'member-add-actor':
+        state.memberAddActor = el.dataset.id;
+        renderMemberAddActors();
+        break;
+      case 'member-add-pick':
+        toggleMemberAddPick(el.dataset.char);
+        break;
+      case 'member-add-game':
+        state.memberAddGame = el.dataset.game;
+        renderMemberAddTabs();
+        renderMemberAddGrid();
+        break;
+      case 'confirm-member-add':
+        confirmMemberAdd();
+        break;
+      case 'member-kick-actor':
+        state.memberKickActor = el.dataset.id;
+        if (state.memberKickTarget === state.memberKickActor) state.memberKickTarget = '';
+        renderMemberKickActors();
+        renderMemberKickGrid();
+        break;
+      case 'member-kick-target':
+        state.memberKickTarget = state.memberKickTarget === el.dataset.char ? '' : el.dataset.char;
+        renderMemberKickGrid();
+        break;
+      case 'confirm-member-kick':
+        confirmMemberKick();
         break;
       case 'rename-group':
         openGroupRename();
