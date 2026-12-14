@@ -104,6 +104,7 @@
       session.admins = (Array.isArray(session.admins) ? session.admins : []).filter(
         (id) => id !== session.owner && CHAR_MAP[id] && members.includes(id)
       );
+      session.hideRoleNotices = s.hideRoleNotices === true;
     }
     return session;
   }
@@ -303,6 +304,14 @@
     return meLabel();
   };
   const groupCanManage = (s) => !!s && isGroup(s);
+  // 群主 / 管理员变更提示：可整体隐藏，消息本身仍保留在会话里。
+  const ROLE_NOTICE_RE = /设为管理员|取消了 .{1,12} 的管理员|名义群主|群主收回/;
+  const isRoleNotice = (m) => !!m && m.kind === 'system' && (m.roleNotice === true || ROLE_NOTICE_RE.test(m.text || ''));
+  const roleNoticesHidden = (s) => !!(s && s.hideRoleNotices);
+  const visibleMessagesOf = (s) => {
+    if (!s || !Array.isArray(s.messages)) return [];
+    return roleNoticesHidden(s) ? s.messages.filter((m) => !isRoleNotice(m)) : s.messages;
+  };
 
   function insertSession(s) {
     const idx = state.sessions.findIndex((x) => !x.pinned);
@@ -311,7 +320,8 @@
   }
 
   function previewText(s) {
-    const last = s.messages[s.messages.length - 1];
+    const list = visibleMessagesOf(s);
+    const last = list[list.length - 1];
     if (!last) return '开始新的对话';
     if (last.kind === 'sticker') return '[贴图] ' + last.text;
     if (last.kind === 'image') return '[图片]';
@@ -639,7 +649,7 @@
       <button class="settings-row" data-action="about">
         <span class="settings-icon">${icon('i-info')}</span>
         <span class="settings-label">关于 Altalk</span>
-        <span class="settings-value">0.4.2</span>
+        <span class="settings-value">0.4.3</span>
         ${icon('i-chevron', 'chev')}
       </button>
       <button class="settings-row danger" data-action="reset">
@@ -861,12 +871,14 @@
 
     let html = `<div class="day"><span>今天</span></div>`;
     const replaying = !!(state.replay && state.replay.id === s.id);
+    const hiddenCount = s.messages.length - visibleMessagesOf(s).length;
     const visibleMessages = replaying ? s.messages.slice(0, state.replay.count) : s.messages;
     if (replaying) {
       html += `<div class="replay-banner"><span class="replay-dot"></span>正在录制：每 ${state.replay.interval}ms 一条 · <b>${state.replay.count}/${s.messages.length}</b></div>`;
     }
     let prev = null;
     for (const m of visibleMessages) {
+      if (roleNoticesHidden(s) && isRoleNotice(m)) continue;
       if (m.kind === 'system') {
         html += `<div class="msg-system"><span>${icon('i-bell')}${m.time ? `<em class="sys-time">${esc(m.time)}</em>` : ''}${esc(m.text)}</span></div>`;
         prev = null;
@@ -882,6 +894,9 @@
       const first = !same;
       html += messageHTML(m, first, s);
       prev = m;
+    }
+    if (hiddenCount > 0 && !replaying) {
+      html += `<div class="notice-hidden-wrap"><button type="button" class="notice-hidden-chip" data-action="toggle-role-notices">${icon('i-eye')}已隐藏 ${hiddenCount} 条群主 / 管理员变更提示 · 显示</button></div>`;
     }
     if (state.aiBusy === s.id) {
       html += `<div class="msg them first typing-msg">
@@ -1450,7 +1465,7 @@
       s.title = value;
       s.messages.push({ id: 'm' + uid(), from: 'system', kind: 'system', text: `${meLabel()} 将群名从「${old}」改为「${value}」`, time: nowTime() });
       s.time = '刚刚';
-      s.preview = s.messages[s.messages.length - 1].text;
+      s.preview = previewText(s);
     }
     state.groupRenameError = '';
     closeModal();
@@ -1474,11 +1489,12 @@
       id: 'm' + uid(),
       from: 'system',
       kind: 'system',
+      roleNotice: true,
       text: isAdmin ? `${meLabel()} 取消了 ${c.name} 的管理员` : `${meLabel()} 将 ${c.name} 设为管理员`,
       time: nowTime()
     });
     s.time = '刚刚';
-    s.preview = s.messages[s.messages.length - 1].text;
+    s.preview = previewText(s);
     save();
     renderAll();
     renderOverlay();
@@ -1507,7 +1523,7 @@
       time: nowTime()
     });
     s.time = '刚刚';
-    s.preview = s.messages[s.messages.length - 1].text;
+    s.preview = previewText(s);
     save();
     renderAll();
     renderOverlay();
@@ -1526,15 +1542,28 @@
       id: 'm' + uid(),
       from: 'system',
       kind: 'system',
+      roleNotice: true,
       text: back ? `${meLabel()} 把群主收回给自己` : `${meLabel()} 将 ${c.name} 设为名义群主`,
       time: nowTime()
     });
     s.time = '刚刚';
-    s.preview = s.messages[s.messages.length - 1].text;
+    s.preview = previewText(s);
     save();
     renderAll();
     renderOverlay();
     toast(back ? '群主已回到你这里' : `${c.name} 现在是名义群主，踢人权限仍在你这里`);
+  }
+
+  // 隐藏 / 显示群主、管理员的变更提示：只影响显示，消息永远保留在会话数据里。
+  function toggleRoleNotices() {
+    const s = state.sessions.find((x) => x.id === state.infoId) || activeSession();
+    if (!s || !isGroup(s)) return;
+    s.hideRoleNotices = !s.hideRoleNotices;
+    s.preview = previewText(s);
+    save();
+    renderAll();
+    renderOverlay();
+    toast(s.hideRoleNotices ? '已隐藏群主 / 管理员变更提示（消息未删除）' : '已显示群主 / 管理员变更提示');
   }
 
   /* ---------------- group member adding ---------------- */
@@ -1659,7 +1688,7 @@
       time: nowTime()
     });
     s.time = '刚刚';
-    s.preview = s.messages[s.messages.length - 1].text;
+    s.preview = previewText(s);
     save();
     renderAll();
     toast(`已将 ${names} 拉进群`);
@@ -2383,6 +2412,13 @@
               <div class="member-note">${icon('i-info')}群主默认是「${esc(
                 state.profileName
               )}」，踢人、改名、设置管理员的权限都在你这里；角色只能做名义群主。添加成员不限制身份，系统提示会记在当前发言的角色名下。所有操作只生成带时间的群提示，不会发给 AI。</div>
+              <button type="button" class="notice-toggle${info.hideRoleNotices ? '' : ' is-on'}" data-action="toggle-role-notices" aria-pressed="${info.hideRoleNotices ? 'true' : 'false'}">
+                <span class="notice-toggle-copy">
+                  <b>在群里隐藏群主 / 管理员变更提示</b>
+                  <small>${info.hideRoleNotices ? '当前已隐藏，聊天里只留一个“显示”入口；消息没有删除。' : '当前会显示“设为管理员 / 设为名义群主”这类系统提示，关闭后仅隐藏、不删除。'}</small>
+                </span>
+                <span class="switch ${info.hideRoleNotices ? 'on' : ''}" aria-hidden="true"></span>
+              </button>
             </div>
             <div class="group-info-actions">
               <button type="button" class="rename-cancel" data-action="rename-group">修改群名</button>
@@ -2687,13 +2723,13 @@
           <div class="modal-head">
             <div>
               <div class="modal-title">关于 Altalk</div>
-              <div class="modal-sub">Preview 0.4.2</div>
+              <div class="modal-sub">Preview 0.4.3</div>
             </div>
             <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
           </div>
           <div class="modal-body about-body">
             <p>Altalk 是一个多作品角色聊天与剧情创作工具。先选角色，再写对话，最后导出成可以分享的图或视频。</p>
-            <p>当前版本是 <b>0.4.2 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
+            <p>当前版本是 <b>0.4.3 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
             <ul class="about-list">
               ${GAMES.map((g) => `<li style="--gc:${g.color}"><span class="swatch"></span>${esc(g.name)}<b>${esc(g.source)}</b></li>`).join('')}
             </ul>
@@ -2808,7 +2844,7 @@
         <p><b>M3 · 可动</b>：时间轴播放器、视频 / GIF 导出、BGM 与音效。</p>
         <p><b>M4 · 可扩展</b>：AI 剧本工坊、更多游戏数据包、桌面与移动端打包。</p>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Preview 0.4.2 · 仅本地保存</div>
+      <div class="version-row"><span class="version-dot"></span>Preview 0.4.3 · 仅本地保存</div>
     </div></div>`;
   }
 
@@ -2827,7 +2863,7 @@
       <div class="about-block">
         <p>立绘与角色数据来自公开资料站：Kivo / BlueArcbox（蔚蓝档案）、Enka Network（原神）、StarRailRes（星穹铁道）、Atlas Academy（FGO）、Aceship（明日方舟）、AniList / Kitsu（Vocaloid 与番剧）、SEGA 官方素材（PJSK）、mc-heads / Minotar（MC）。</p>
         <p>角色形象、名称与相关设定版权归各作品及权利方所有。Altalk 是非官方同人工具，仅供学习交流，禁止商业使用。</p>
-        <p>当前是 <b>0.4.2 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
+        <p>当前是 <b>0.4.3 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
       </div>
       <div class="pill-row">
         <span class="pill">Vanilla JS</span>
@@ -2835,7 +2871,7 @@
         <span class="pill">Local-first</span>
         <span class="pill">Blueaka</span>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.4.2 · 2026.12</div>
+      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.4.3 · 2026.12</div>
     </div></div>`;
   }
 
@@ -2971,7 +3007,7 @@
             </div>
             <div class="auth-quote">「老师，今天也一起偷懒吧。」<span>— 星野 · 阿拜多斯</span></div>
           </div>
-          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.4.2</span></div>
+          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.4.3</span></div>
         </aside>
 
         <main class="auth-panel">
@@ -3803,6 +3839,9 @@
         break;
       case 'make-owner':
         setGroupOwner(el.dataset.id);
+        break;
+      case 'toggle-role-notices':
+        toggleRoleNotices();
         break;
       case 'kick-member':
         kickGroupMember(el.dataset.id);

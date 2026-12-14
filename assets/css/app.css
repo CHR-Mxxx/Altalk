@@ -4961,3 +4961,71 @@ label.settings-range {
     gap: 0;
   }
 }
+
+/* 群主 / 管理员变更提示：群资料里的开关 + 聊天里的“已隐藏 … 显示”提示 */
+.notice-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 11px 12px;
+  border: 1px solid #e7ebf2;
+  border-radius: 12px;
+  background: #fbfcff;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s, border-color 0.14s;
+}
+.notice-toggle:hover {
+  background: #f4f8ff;
+  border-color: #c9d8fb;
+}
+.notice-toggle-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.notice-toggle-copy b {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.notice-toggle-copy small {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.notice-toggle .switch {
+  flex: none;
+}
+.notice-hidden-wrap {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0 10px;
+}
+.notice-hidden-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 12px;
+  border: 1px dashed #c8d3e8;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  color: #5b6b88;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.notice-hidden-chip:hover {
+  color: var(--accent);
+  border-color: #9db7fa;
+  background: #fff;
+}
+.notice-hidden-chip .icon {
+  width: 13px;
+  height: 13px;
+}
