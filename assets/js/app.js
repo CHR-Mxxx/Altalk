@@ -176,7 +176,21 @@
     memberAddQuery: '',
     memberKickActor: 'me',
     memberKickTarget: '',
-    infoId: null
+    infoId: null,
+    uiStyle: 'momotalk',
+    cards: {},
+    cardRole: 'user',
+    cardPending: [],
+    cardLoaded: false,
+    cardError: '',
+    cardBrowseQuery: '',
+    cardBrowseGame: 'all',
+    cardTab: 'browse',
+    cardCharId: null,
+    cardEdit: null,
+    cardEditError: '',
+    cardEditBusy: false,
+    cardReviewBusy: false
   };
 
   let toastTimer = null;
@@ -211,7 +225,8 @@
           nameOverride: state.nameOverride,
           skins: state.skins,
           seedVersion: state.seedVersion,
-          ownerModel: OWNER_MODEL
+          ownerModel: OWNER_MODEL,
+          uiStyle: state.uiStyle
         })
       );
     } catch (e) {
@@ -265,8 +280,27 @@
       state.activeId = state.sessions[0] ? state.sessions[0].id : null;
     }
     state.ai = loadAiConfig();
+    state.uiStyle = data && data.uiStyle === 'altalk' ? 'altalk' : 'momotalk';
     const savedReplay = Number(localStorage.getItem('altalk.replay.v2'));
     if (savedReplay >= 300 && savedReplay <= 10000) state.replayInterval = savedReplay;
+  }
+
+  /* ---------------- chat UI style ---------------- */
+  const UI_STYLE_NAMES = { momotalk: 'MomoTalk 经典', altalk: 'Altalk 原创' };
+
+  function applyUiStyle() {
+    if (typeof document === 'undefined' || !document.body) return;
+    document.body.dataset.ui = state.uiStyle === 'altalk' ? 'altalk' : 'momotalk';
+  }
+
+  function setUiStyle(style) {
+    const next = style === 'altalk' ? 'altalk' : 'momotalk';
+    if (state.uiStyle === next) return;
+    state.uiStyle = next;
+    save();
+    applyUiStyle();
+    renderAll();
+    toast('已切换到「' + UI_STYLE_NAMES[next] + '」聊天 UI');
   }
 
   /* ---------------- model helpers ---------------- */
@@ -637,6 +671,17 @@
         <span class="settings-label">当前账号</span>
         <span class="settings-value account-value" title="${esc(accountLabel)}">${esc(accountLabel)}</span>
       </div>
+      <div class="settings-row">
+        <span class="settings-icon">${icon('i-lock')}</span>
+        <span class="settings-label">身份权限</span>
+        <span class="settings-value">${esc(roleLabel(state.cardRole))}</span>
+      </div>
+      <button class="settings-row" data-action="open-cards">
+        <span class="settings-icon">${icon('i-book')}</span>
+        <span class="settings-label">角色卡库${state.cardPending.length && isSuperAdmin() ? `（${state.cardPending.length} 条待审核）` : ''}</span>
+        <span class="settings-value">${state.cardRole === 'super_admin' ? '可审核' : state.cardRole === 'admin' ? '可编辑' : '可查看'}</span>
+        ${icon('i-chevron', 'chev')}
+      </button>
       <button class="settings-row danger" data-action="logout">
         <span class="settings-icon">${icon('i-logout')}</span>
         <span class="settings-label">退出登录</span>
@@ -658,7 +703,7 @@
       <button class="settings-row" data-action="about">
         <span class="settings-icon">${icon('i-info')}</span>
         <span class="settings-label">关于 Altalk</span>
-        <span class="settings-value">0.4.5</span>
+        <span class="settings-value">0.5.0</span>
         ${icon('i-chevron', 'chev')}
       </button>
       <button class="settings-row danger" data-action="reset">
@@ -801,6 +846,8 @@
           <div class="chat-actions">
             ${isG ? `<button class="icon-btn group-add-btn" data-action="group-add" title="添加成员" aria-label="添加成员">${icon('i-plus')}</button>
             <button class="icon-btn group-info-btn" data-action="group-info" title="群成员与身份" aria-label="群成员与身份">${icon('i-users')}</button>` : ''}
+            <button class="icon-btn ui-toggle-btn" data-action="ui-style" title="切换聊天 UI 风格（当前：${UI_STYLE_NAMES[state.uiStyle]}）" aria-label="切换聊天 UI 风格">${icon('i-spark')}<span class="ui-toggle-label">${state.uiStyle === 'altalk' ? '原创' : '经典'}</span></button>
+            ${isG ? '' : `<button class="icon-btn card-head-btn" data-action="open-card" data-char="${esc(c.id)}" title="查看角色卡" aria-label="查看角色卡">${icon('i-book')}</button>`}
             ${replayControl}
             <button class="icon-btn export-btn" data-action="export" title="导出图片" aria-label="导出图片">${icon('i-download')}</button>
             <button class="icon-btn" data-action="chat-menu" title="更多" aria-label="更多">${icon('i-more')}</button>
@@ -811,6 +858,16 @@
           ${isG ? `<button class="pop-item" data-action="group-add"><span class="pop-ico">${icon('i-plus')}</span>添加成员</button>
           <button class="pop-item" data-action="group-info"><span class="pop-ico">${icon('i-users')}</span>群成员与身份</button>
           <button class="pop-item" data-action="rename-group"><span class="pop-ico">${icon('i-edit')}</span>修改群名</button>` : ''}
+          <div class="pop-style">
+            <div class="pop-style-label">聊天 UI 风格</div>
+            <div class="ui-switch" role="group" aria-label="切换聊天 UI 风格">
+              <button type="button" class="ui-opt ${state.uiStyle === 'momotalk' ? 'active' : ''}" data-action="ui-style" data-style="momotalk" aria-pressed="${state.uiStyle === 'momotalk'}">经典</button>
+              <button type="button" class="ui-opt ${state.uiStyle === 'altalk' ? 'active' : ''}" data-action="ui-style" data-style="altalk" aria-pressed="${state.uiStyle === 'altalk'}">原创</button>
+            </div>
+          </div>
+          ${isG
+            ? `<button class="pop-item" data-action="open-cards"><span class="pop-ico">${icon('i-book')}</span>角色卡库</button>`
+            : `<button class="pop-item" data-action="open-card" data-char="${esc(c.id)}"><span class="pop-ico">${icon('i-book')}</span>角色卡</button>`}
           <button class="pop-item danger" data-action="clear-chat"><span class="pop-ico">${icon('i-trash')}</span>清空聊天记录</button>
           <button class="pop-item danger" data-action="delete-chat"><span class="pop-ico">${icon('i-x')}</span>删除这段对话</button>
           ${isG ? '' : `<button class="pop-item" data-action="ai-settings"><span class="pop-ico">${icon('i-sparkles')}</span>AI 接口设置</button>`}
@@ -1166,10 +1223,278 @@
     updateChatRow(s);
   }
 
+  /* ---------------- character cards ---------------- */
+  const ROLE_LABELS = { user: '普通用户', admin: '管理员', super_admin: '总管理员' };
+  const isAdmin = () => state.cardRole === 'admin' || state.cardRole === 'super_admin';
+  const isSuperAdmin = () => state.cardRole === 'super_admin';
+  const roleLabel = (role) => ROLE_LABELS[role] || ROLE_LABELS.user;
+
+  function cardFor(id) {
+    if (!id) return null;
+    if (state.cards && state.cards[id]) return state.cards[id];
+    const staticCards = window.ALTALK_CARDS || {};
+    return staticCards[id] || null;
+  }
+
+  function pendingRevisionOf(id) {
+    return (state.cardPending || []).find((r) => r.char_id === id && r.status === 'pending') || null;
+  }
+
+  function cloneCardData(src) {
+    const basic = (src && src.basic) || {};
+    return {
+      basic: {
+        aliases: Array.isArray(basic.aliases) ? basic.aliases.slice() : [],
+        identity: basic.identity || '',
+        affiliation: basic.affiliation || '',
+        debut: basic.debut || '',
+        bio: basic.bio || ''
+      },
+      personality: (src && src.personality) || '',
+      lines: Array.isArray(src && src.lines)
+        ? src.lines.map((l) => ({
+            topic: (l && l.topic) || '',
+            keywords: Array.isArray(l && l.keywords) ? l.keywords.slice() : [],
+            line: (l && l.line) || ''
+          }))
+        : []
+    };
+  }
+
+  function normalizeCardForSave(data) {
+    const clean = (v, max) => String(v == null ? '' : v).trim().slice(0, max);
+    return {
+      basic: {
+        aliases: (data.basic.aliases || []).map((a) => clean(a, 40)).filter(Boolean).slice(0, 12),
+        identity: clean(data.basic.identity, 120),
+        affiliation: clean(data.basic.affiliation, 120),
+        debut: clean(data.basic.debut, 160),
+        bio: clean(data.basic.bio, 600)
+      },
+      personality: clean(data.personality, 800),
+      lines: (data.lines || [])
+        .map((l) => ({
+          topic: clean(l.topic, 80),
+          keywords: (l.keywords || []).map((k) => clean(k, 30)).filter(Boolean).slice(0, 8),
+          line: clean(l.line, 400)
+        }))
+        .filter((l) => l.topic && l.line)
+        .slice(0, 12)
+    };
+  }
+
+  function validateCardDraft(data) {
+    const norm = normalizeCardForSave(data);
+    if (!norm.personality) return '请填写角色性格。';
+    if (!norm.lines.length) return '请至少添加一条有效的保留语句（话题与语句都要填写）。';
+    return '';
+  }
+
+  function buildCardPrompt(card) {
+    if (!card) return '';
+    const basic = card.basic || {};
+    const parts = [];
+    if (basic.identity) parts.push('身份：' + basic.identity);
+    if (basic.affiliation) parts.push('所属：' + basic.affiliation);
+    if (basic.bio) parts.push('背景：' + basic.bio);
+    if (card.personality) parts.push('性格与说话风格：' + card.personality);
+    if (Array.isArray(card.lines) && card.lines.length) {
+      parts.push('以下是这个角色在特定话题下的“保留语句”。当对话涉及对应话题或关键词时，自然地说出这条保留语句（可融入语境、不必逐字照抄，也不要无缘无故主动列出）：');
+      card.lines.forEach((l, i) => {
+        parts.push(`${i + 1}. 话题「${l.topic}」｜关键词：${(l.keywords || []).join('、') || '无'}｜保留语句：${l.line}`);
+      });
+    }
+    return parts.length ? '【角色卡】\n' + parts.join('\n') : '';
+  }
+
+  async function cardApi(path, options = {}) {
+    let auth = state.authUser || getAuth();
+    if (!auth) throw new Error('请先使用 CHRS 账号登录。');
+    const send = (a) =>
+      fetch(CHRS_API + path, {
+        ...options,
+        headers: {
+          Accept: 'application/json',
+          ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+          ...(options.headers || {}),
+          Authorization: 'Bearer ' + a.access_token
+        }
+      });
+    let res = await send(auth);
+    if (res.status === 401 && auth.refresh_token) {
+      try {
+        const next = await refreshAuth(auth);
+        state.authUser = next;
+        if (next.altalk_role) state.cardRole = next.altalk_role;
+        scheduleRefresh(next);
+        res = await send(next);
+      } catch (e) {
+        /* fall through to the error response */
+      }
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error((data && (data.message || data.error_description)) || '请求失败（' + res.status + '）');
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  async function loadCards() {
+    const auth = state.authUser || getAuth();
+    if (!auth || !auth.access_token) return;
+    state.cardError = '';
+    try {
+      const data = await cardApi('/altalk/cards');
+      if (Array.isArray(data.cards)) {
+        const merged = {};
+        data.cards.forEach((row) => {
+          if (row && row.char_id && row.data) merged[row.char_id] = row.data;
+        });
+        state.cards = merged;
+      }
+      state.cardPending = Array.isArray(data.pending) ? data.pending : [];
+      if (data.role) {
+        state.cardRole = data.role;
+        const cur = state.authUser || getAuth();
+        if (cur && cur.altalk_role !== data.role) {
+          const next = { ...cur, altalk_role: data.role };
+          state.authUser = next;
+          setAuth(next);
+        }
+      }
+      state.cardLoaded = true;
+    } catch (e) {
+      state.cardLoaded = true;
+      state.cardError = (e && e.message) || '无法连接 CHRS，当前显示内置角色卡。';
+    }
+    if (state.modal === 'cards' || state.modal === 'card' || state.modal === 'card-edit') renderOverlay();
+    if (state.tab === 'me') renderDetail();
+  }
+
+  function openCards(tab) {
+    state.modal = 'cards';
+    state.cardTab = tab === 'review' && isSuperAdmin() ? 'review' : 'browse';
+    state.cardBrowseQuery = '';
+    state.cardBrowseGame = 'all';
+    state.menu = null;
+    renderOverlay();
+    loadCards();
+  }
+
+  function openCard(id) {
+    const c = CHAR_MAP[id];
+    if (!c) return;
+    state.modal = 'card';
+    state.cardCharId = id;
+    state.menu = null;
+    renderOverlay();
+  }
+
+  function openCardEdit(id) {
+    const c = CHAR_MAP[id];
+    if (!c) return;
+    if (!isAdmin()) {
+      toast('只有管理员可以修改角色卡');
+      return;
+    }
+    const pending = pendingRevisionOf(id);
+    const source = pending ? pending.data : cardFor(id);
+    state.cardEdit = { char_id: id, data: cloneCardData(source) };
+    state.cardEditError = '';
+    state.modal = 'card-edit';
+    state.menu = null;
+    renderOverlay();
+  }
+
+  function closeCardEdit() {
+    const id = state.cardEdit && state.cardEdit.char_id;
+    state.cardEdit = null;
+    state.cardEditError = '';
+    if (id) {
+      state.modal = 'card';
+      state.cardCharId = id;
+      renderOverlay();
+    } else {
+      closeModal();
+    }
+  }
+
+  async function saveCardRevision() {
+    if (!state.cardEdit || state.cardEditBusy) return;
+    const edit = state.cardEdit;
+    const err = validateCardDraft(edit.data);
+    if (err) {
+      state.cardEditError = err;
+      renderOverlay();
+      return;
+    }
+    state.cardEditBusy = true;
+    state.cardEditError = '';
+    renderOverlay();
+    try {
+      const res = await cardApi('/altalk/cards/revisions', {
+        method: 'POST',
+        body: JSON.stringify({ char_id: edit.char_id, data: normalizeCardForSave(edit.data) })
+      });
+      if (res.revision) {
+        state.cardPending = state.cardPending.filter(
+          (r) => r.id !== res.revision.id && !(r.char_id === res.revision.char_id && r.status === 'pending')
+        );
+        state.cardPending.push(res.revision);
+      }
+      state.cardEditBusy = false;
+      state.modal = 'card';
+      state.cardCharId = edit.char_id;
+      state.cardEdit = null;
+      renderOverlay();
+      toast(res.message || '已提交审核，等待总管理员批准');
+    } catch (e) {
+      state.cardEditBusy = false;
+      state.cardEditError = (e && e.message) || '提交失败，请稍后再试。';
+      renderOverlay();
+    }
+  }
+
+  async function approveCardRevision(id) {
+    if (!isSuperAdmin() || state.cardReviewBusy) return;
+    state.cardReviewBusy = true;
+    renderOverlay();
+    try {
+      const res = await cardApi('/altalk/cards/revisions/' + id + '/approve', { method: 'POST', body: '{}' });
+      if (res.card && res.card.char_id) state.cards[res.card.char_id] = res.card.data;
+      state.cardPending = state.cardPending.filter((r) => r.id !== id);
+      toast(res.message || '已通过，角色卡已更新');
+    } catch (e) {
+      toast((e && e.message) || '审核失败');
+    }
+    state.cardReviewBusy = false;
+    renderOverlay();
+  }
+
+  async function rejectCardRevision(id) {
+    if (!isSuperAdmin() || state.cardReviewBusy) return;
+    state.cardReviewBusy = true;
+    renderOverlay();
+    try {
+      const res = await cardApi('/altalk/cards/revisions/' + id + '/reject', { method: 'POST', body: '{}' });
+      state.cardPending = state.cardPending.filter((r) => r.id !== id);
+      toast(res.message || '已驳回');
+    } catch (e) {
+      toast((e && e.message) || '驳回失败');
+    }
+    state.cardReviewBusy = false;
+    renderOverlay();
+  }
+
   /* ---------------- AI private chat ---------------- */
   function buildSystemPrompt(c) {
     const g = gameOf(c);
-    return `你在 Altalk 里扮演《${c.section || g.name}》的角色「${c.name}」。角色资料：${c.tag}。请始终用第一人称、符合角色性格和说话习惯地回复，像即时聊天一样自然简短（通常 1-3 句），不要使用 Markdown，不要解释你是 AI，也不要复述用户的整句话。`;
+    let prompt = `你在 Altalk 里扮演《${c.section || g.name}》的角色「${c.name}」。角色资料：${c.tag}。请始终用第一人称、符合角色性格和说话习惯地回复，像即时聊天一样自然简短（通常 1-3 句），不要使用 Markdown，不要解释你是 AI，也不要复述用户的整句话。`;
+    const cardText = buildCardPrompt(cardFor(c.id));
+    if (cardText) prompt += '\n\n' + cardText;
+    return prompt;
   }
 
   async function askAiReply(s) {
@@ -3078,13 +3403,375 @@
   function closeModal() {
     state.modal = null;
     state.pickerQuery = '';
+    state.cardEdit = null;
+    state.cardEditError = '';
+    state.cardEditBusy = false;
     $('#overlayRoot').innerHTML = '';
+  }
+
+  function onCardFieldInput(t) {
+    if (!state.cardEdit || !state.cardEdit.data) return;
+    const d = state.cardEdit.data;
+    const field = t.dataset.cardField;
+    if (field === 'aliases') {
+      d.basic.aliases = t.value.split(/[,，、\n]/).map((s) => s.trim()).filter(Boolean).slice(0, 12);
+      return;
+    }
+    if (field === 'personality') {
+      d.personality = t.value;
+      return;
+    }
+    if (d.basic && Object.prototype.hasOwnProperty.call(d.basic, field)) d.basic[field] = t.value;
+  }
+
+  function onCardLineInput(t) {
+    if (!state.cardEdit || !state.cardEdit.data) return;
+    const line = state.cardEdit.data.lines[Number(t.dataset.index)];
+    if (!line) return;
+    const field = t.dataset.cardLine;
+    if (field === 'keywords') {
+      line.keywords = t.value.split(/[,，、\n]/).map((s) => s.trim()).filter(Boolean).slice(0, 8);
+      return;
+    }
+    if (field === 'topic' || field === 'line') line[field] = t.value;
+  }
+
+  function cardSectionsHTML(data, opts) {
+    const o = opts || {};
+    const b = (data && data.basic) || {};
+    const lines = Array.isArray(data && data.lines) ? data.lines : [];
+    const aliases = Array.isArray(b.aliases) ? b.aliases.filter(Boolean) : [];
+    const meta = [];
+    if (aliases.length) {
+      meta.push(`<div class="card-meta-row"><span>别名</span><p>${aliases.map((a) => `<em class="card-alias">${esc(a)}</em>`).join('')}</p></div>`);
+    }
+    if (b.identity) meta.push(`<div class="card-meta-row"><span>身份</span><p>${esc(b.identity)}</p></div>`);
+    if (b.affiliation) meta.push(`<div class="card-meta-row"><span>所属</span><p>${esc(b.affiliation)}</p></div>`);
+    if (b.debut) meta.push(`<div class="card-meta-row"><span>初登场</span><p>${esc(b.debut)}</p></div>`);
+    if (b.bio) meta.push(`<div class="card-meta-row card-meta-bio"><span>简介</span><p>${esc(b.bio)}</p></div>`);
+    const lineHTML = lines.length
+      ? lines
+          .map(
+            (l) => `<div class="card-line${o.compact ? ' is-compact' : ''}">
+              <div class="card-line-topic"><b>话题</b><span>${esc(l.topic || '—')}</span>${
+                Array.isArray(l.keywords) && l.keywords.length
+                  ? `<span class="card-keywords">${l.keywords.map((k) => `<em>${esc(k)}</em>`).join('')}</span>`
+                  : ''
+              }</div>
+              <div class="card-line-text">${esc(l.line || '—')}</div>
+            </div>`
+          )
+          .join('')
+      : `<div class="card-empty-inline">还没有填写保留语句。</div>`;
+    return `
+      <section class="card-section">
+        <h4>基本信息</h4>
+        ${
+          meta.length
+            ? `<div class="card-meta">${meta.join('')}</div>`
+            : `<div class="card-empty-inline">还没有填写基本信息。</div>`
+        }
+      </section>
+      <section class="card-section">
+        <h4>角色性格</h4>
+        <p class="card-personality">${esc((data && data.personality) || '—')}</p>
+      </section>
+      <section class="card-section">
+        <h4>特定话题保留语句<em>${lines.length} 条</em></h4>
+        <div class="card-lines">${lineHTML}</div>
+      </section>`;
+  }
+
+  function cardGameChipsHTML() {
+    const counts = {};
+    GAMES.forEach((g) => {
+      counts[g.id] = 0;
+    });
+    let total = 0;
+    CHARACTERS.forEach((c) => {
+      total++;
+      if (counts[c.game] !== undefined) counts[c.game]++;
+    });
+    const chip = (id, label, n) =>
+      `<button type="button" class="card-game-chip${state.cardBrowseGame === id ? ' active' : ''}" data-action="card-game" data-game="${esc(id)}">${esc(label)}<em>${n}</em></button>`;
+    const games = GAMES.filter((g) => counts[g.id] > 0).map((g) => chip(g.id, g.short || g.name, counts[g.id]));
+    return chip('all', '全部', total) + games.join('');
+  }
+
+  function renderCardGrid() {
+    const box = $('#cardGrid');
+    if (!box) return;
+    const q = state.cardBrowseQuery.trim().toLowerCase();
+    const all = CHARACTERS.filter((c) => state.cardBrowseGame === 'all' || c.game === state.cardBrowseGame);
+    const matched = all.filter((c) => {
+      if (!q) return true;
+      const card = cardFor(c.id);
+      const txt = [c.name, c.tag, c.id, c.section, card && card.basic && card.basic.identity, ...((card && card.basic && card.basic.aliases) || [])]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return txt.includes(q);
+    });
+    const shown = matched.slice(0, 120);
+    if (!shown.length) {
+      box.innerHTML = `<div class="card-empty">没有找到匹配的角色，试试搜索别名或切换游戏。</div>`;
+    } else {
+      box.innerHTML = shown
+        .map((c) => {
+          const card = cardFor(c.id);
+          const pend = pendingRevisionOf(c.id);
+          return `<button type="button" class="card-tile${card ? '' : ' is-empty'}" data-action="open-card" data-char="${esc(c.id)}">
+            ${avatarHTML(c, 'av-40')}
+            <span class="card-tile-copy"><b>${esc(c.name)}</b><small>${esc(c.tag || '')}</small></span>
+            <span class="card-tile-side">${pend ? '<i class="pending-dot" title="有待审核的修改"></i>' : ''}${
+              card ? icon('i-book') : '<em>暂无卡片</em>'
+            }</span>
+          </button>`;
+        })
+        .join('');
+      if (matched.length > shown.length) {
+        box.insertAdjacentHTML('beforeend', `<div class="card-more">还有 ${matched.length - shown.length} 位角色未显示，输入关键词缩小范围。</div>`);
+      }
+    }
+    const count = $('#cardGridCount');
+    if (count) count.textContent = `共 ${matched.length} 位角色${q ? '（已按关键词筛选）' : ''}`;
+  }
+
+  function renderReviewListHTML() {
+    const list = state.cardPending;
+    if (!list.length) {
+      return `<div class="card-review-empty">${icon('i-check')}<b>没有待审核的修改</b><span>管理员提交的新角色卡或修改会出现在这里，由总管理员批准后上线。</span></div>`;
+    }
+    return `<div class="review-list">${list
+      .map((r) => {
+        const c = CHAR_MAP[r.char_id];
+        if (!c) return '';
+        const when = r.created_at ? new Date(r.created_at).toLocaleString('zh-CN', { hour12: false }) : '';
+        const submitter = r.submitted_by_name || r.submitted_by_email || '管理员 #' + r.submitted_by;
+        return `<article class="review-card">
+          <div class="review-head">
+            ${avatarHTML(c, 'av-44')}
+            <div class="review-title"><b>${esc(c.name)}</b><small>${esc(c.tag || '')} · 提交人 ${esc(submitter)}${when ? ' · ' + esc(when) : ''}</small></div>
+            <span class="review-badge">待审核</span>
+          </div>
+          ${r.note ? `<div class="review-note">提交说明：${esc(r.note)}</div>` : ''}
+          <div class="review-sections">${cardSectionsHTML(r.data, { compact: true })}</div>
+          <div class="review-actions">
+            <button type="button" class="mini-btn" data-action="open-card" data-char="${esc(r.char_id)}">预览已发布卡片</button>
+            <span class="review-spacer"></span>
+            <button type="button" class="mini-btn danger" data-action="card-reject" data-id="${r.id}" ${state.cardReviewBusy ? 'disabled' : ''}>驳回</button>
+            <button type="button" class="rename-save" data-action="card-approve" data-id="${r.id}" ${state.cardReviewBusy ? 'disabled' : ''}>通过并发布</button>
+          </div>
+        </article>`;
+      })
+      .join('')}</div>`;
+  }
+
+  function renderCardsModalHTML() {
+    const role = state.cardRole || 'user';
+    const isSuper = role === 'super_admin';
+    const tab = isSuper ? state.cardTab : 'browse';
+    const charTotal = CHARACTERS.length;
+    const pendingCount = state.cardPending.length;
+    const body =
+      tab === 'review'
+        ? renderReviewListHTML()
+        : `<label class="modal-search card-search">${icon('i-search')}<input id="cardSearch" type="text" value="${esc(state.cardBrowseQuery)}" placeholder="搜索角色名、别名、身份或作品" autocomplete="off" spellcheck="false"></label>
+           <div class="card-game-chips" id="cardGames">${cardGameChipsHTML()}</div>
+           <div class="card-grid-head"><span id="cardGridCount"></span>${
+             state.cardError ? `<span class="card-error-note">${esc(state.cardError)}</span>` : ''
+           }</div>
+           <div class="card-grid" id="cardGrid"></div>`;
+    return `
+      <div class="overlay" data-action="overlay-close">
+        <div class="modal card-modal" role="dialog" aria-modal="true" aria-label="角色卡库">
+          <div class="modal-head">
+            <div>
+              <div class="modal-title">角色卡库</div>
+              <div class="modal-sub">${charTotal} 位角色 · 当前身份：${esc(roleLabel(role))}</div>
+            </div>
+            <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
+          </div>
+          <div class="card-toolbar">
+            ${
+              isSuper
+                ? `<div class="card-tabs" role="tablist">
+                    <button type="button" class="card-tab${tab === 'browse' ? ' active' : ''}" data-action="card-tab" data-tab="browse" role="tab" aria-selected="${tab === 'browse'}">角色卡<em>${charTotal}</em></button>
+                    <button type="button" class="card-tab${tab === 'review' ? ' active' : ''}" data-action="card-tab" data-tab="review" role="tab" aria-selected="${tab === 'review'}">待审核${pendingCount ? `<em class="is-alert">${pendingCount}</em>` : '<em>0</em>'}</button>
+                  </div>`
+                : `<div class="card-role-note">${icon('i-info')}${isAdmin() ? '管理员可以编辑并上传角色卡，由总管理员批准后生效。' : '普通用户可以查看角色卡；管理员可以编辑并上传，总管理员负责批准。'}</div>`
+            }
+          </div>
+          <div class="modal-body card-modal-body">${body}</div>
+        </div>
+      </div>`;
+  }
+
+  function renderCardViewHTML() {
+    const c = CHAR_MAP[state.cardCharId];
+    if (!c) return '';
+    const card = cardFor(c.id);
+    const pending = pendingRevisionOf(c.id);
+    const g = gameOf(c);
+    return `
+      <div class="overlay" data-action="overlay-close">
+        <div class="modal card-view-modal" role="dialog" aria-modal="true" aria-label="${esc(c.name)} 的角色卡">
+          <div class="modal-head">
+            <div>
+              <div class="modal-title">角色卡 · ${esc(c.name)}</div>
+              <div class="modal-sub">角色基本信息、性格与特定话题的保留语句</div>
+            </div>
+            <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
+          </div>
+          <div class="modal-body card-view-body">
+            <div class="card-view-top">
+              ${avatarHTML(c, 'av-64')}
+              <div class="card-view-id">
+                <div class="card-view-name"><b>${esc(c.name)}</b><span class="game-pill" style="--gc:${g.color};--gc-soft:${g.soft}">${esc(g.name)}</span>${
+                  c.ai !== false ? '<span class="mode-badge ai">AI 可用</span>' : '<span class="mode-badge no-ai">敬请期待</span>'
+                }</div>
+                <div class="card-view-tag">${esc(c.tag || '')}</div>
+              </div>
+            </div>
+            ${
+              pending
+                ? `<div class="card-pending-note">${icon('i-info')}有一份修改正在等待总管理员审核（提交人：${esc(
+                    pending.submitted_by_name || '管理员'
+                  )}）。下面显示的是当前已发布的版本。</div>`
+                : ''
+            }
+            ${state.cardError ? `<div class="card-pending-note error">${icon('i-info')}${esc(state.cardError)}</div>` : ''}
+            <div class="card-view-sections">${card ? cardSectionsHTML(card) : '<div class="card-empty">这个角色还没有角色卡。</div>'}</div>
+          </div>
+          <div class="card-view-actions">
+            <button type="button" class="rename-cancel" data-action="open-cards">角色卡库</button>
+            ${
+              isAdmin()
+                ? `<button type="button" class="rename-save" data-action="edit-card" data-char="${esc(c.id)}">${
+                    pending ? '继续编辑待审核内容' : '编辑角色卡'
+                  }</button>`
+                : ''
+            }
+          </div>
+        </div>
+      </div>`;
+  }
+
+  function renderCardEditHTML() {
+    const edit = state.cardEdit;
+    if (!edit) return '';
+    const c = CHAR_MAP[edit.char_id] || { name: edit.char_id, tag: '' };
+    const d = edit.data || {};
+    const b = d.basic || {};
+    const lines = Array.isArray(d.lines) ? d.lines : [];
+    const lineRows = lines
+      .map(
+        (l, i) => `<div class="card-line-edit">
+          <div class="card-line-edit-head">
+            <span><b>保留语句 ${i + 1}</b></span>
+            <button type="button" class="mini-btn danger" data-action="card-remove-line" data-index="${i}">移除</button>
+          </div>
+          <div class="card-edit-grid">
+            <label class="card-field"><span>话题 / 场景</span><input type="text" data-card-line="topic" data-index="${i}" value="${esc(
+              l.topic || ''
+            )}" maxlength="80" placeholder="例如：被问起今天做什么"></label>
+            <label class="card-field"><span>关键词 <em>逗号分隔</em></span><input type="text" data-card-line="keywords" data-index="${i}" value="${esc(
+              (l.keywords || []).join('，')
+            )}" maxlength="120" placeholder="例如：日常，邀约"></label>
+          </div>
+          <label class="card-field"><span>保留语句</span><textarea rows="2" data-card-line="line" data-index="${i}" maxlength="400" placeholder="遇到这个场景时，角色会说的代表性台词">${esc(
+            l.line || ''
+          )}</textarea></label>
+        </div>`
+      )
+      .join('');
+    return `
+      <div class="overlay" data-action="overlay-close">
+        <div class="modal card-edit-modal" role="dialog" aria-modal="true" aria-label="编辑角色卡">
+          <div class="modal-head">
+            <div>
+              <div class="modal-title">编辑角色卡 · ${esc(c.name)}</div>
+              <div class="modal-sub">提交后由总管理员批准；批准后才会更新线上角色卡，并用于 AI 对话。</div>
+            </div>
+            <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
+          </div>
+          <div class="modal-body card-edit-body">
+            <section class="card-edit-section">
+              <h4>基本信息</h4>
+              <label class="card-field"><span>别名 <em>逗号分隔，最多 12 个</em></span><input type="text" data-card-field="aliases" value="${esc(
+                (b.aliases || []).join('，')
+              )}" maxlength="240" placeholder="例如：灵梦，红白"></label>
+              <div class="card-edit-grid">
+                <label class="card-field"><span>身份</span><input type="text" data-card-field="identity" value="${esc(
+                  b.identity || ''
+                )}" maxlength="120" placeholder="例如：博丽神社的巫女"></label>
+                <label class="card-field"><span>所属 / 阵营</span><input type="text" data-card-field="affiliation" value="${esc(
+                  b.affiliation || ''
+                )}" maxlength="120" placeholder="例如：博丽神社"></label>
+              </div>
+              <label class="card-field"><span>初登场 / 出处</span><input type="text" data-card-field="debut" value="${esc(
+                b.debut || ''
+              )}" maxlength="160" placeholder="例如：《东方红魔乡》"></label>
+              <label class="card-field"><span>基本信息简介</span><textarea rows="3" maxlength="600" data-card-field="bio" placeholder="简要介绍角色的基本信息">${esc(
+                b.bio || ''
+              )}</textarea></label>
+            </section>
+            <section class="card-edit-section">
+              <h4>角色性格</h4>
+              <label class="card-field"><span>性格与说话方式 <em>必填</em></span><textarea rows="4" maxlength="800" data-card-field="personality" placeholder="描述角色的性格、语气与说话习惯">${esc(
+                d.personality || ''
+              )}</textarea></label>
+            </section>
+            <section class="card-edit-section">
+              <div class="card-edit-section-head">
+                <h4>特定话题保留语句 <em>最多 12 条，至少 1 条</em></h4>
+                <button type="button" class="mini-btn card-add-line-btn" data-action="card-add-line">${icon('i-plus')}添加一条</button>
+              </div>
+              <div class="card-edit-lines">${
+                lineRows || `<div class="card-empty-inline">还没有保留语句，点右上角「添加一条」。</div>`
+              }</div>
+            </section>
+            ${
+              state.cardEditError
+                ? `<div class="card-edit-error" role="alert">${icon('i-info')}${esc(state.cardEditError)}</div>`
+                : ''
+            }
+          </div>
+          <div class="card-edit-actions">
+            <button type="button" class="rename-cancel" data-action="close-card-edit">取消</button>
+            <button type="button" class="rename-save" data-action="save-card" ${state.cardEditBusy ? 'disabled' : ''}>${
+              state.cardEditBusy ? '提交中…' : '提交审核'
+            }</button>
+          </div>
+        </div>
+      </div>`;
   }
 
   function renderOverlay() {
     const root = $('#overlayRoot');
     if (!state.modal) {
       root.innerHTML = '';
+      return;
+    }
+    if (state.modal === 'cards') {
+      root.innerHTML = renderCardsModalHTML();
+      renderCardGrid();
+      return;
+    }
+    if (state.modal === 'card') {
+      if (!CHAR_MAP[state.cardCharId]) {
+        closeModal();
+        return;
+      }
+      root.innerHTML = renderCardViewHTML();
+      return;
+    }
+    if (state.modal === 'card-edit') {
+      if (!state.cardEdit) {
+        closeModal();
+        return;
+      }
+      root.innerHTML = renderCardEditHTML();
       return;
     }
     if (state.modal === 'picker') {
@@ -3691,13 +4378,13 @@
           <div class="modal-head">
             <div>
               <div class="modal-title">关于 Altalk</div>
-              <div class="modal-sub">Preview 0.4.5</div>
+              <div class="modal-sub">Preview 0.5.0</div>
             </div>
             <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
           </div>
           <div class="modal-body about-body">
             <p>Altalk 是一个多作品角色聊天与剧情创作工具。先选角色，再写对话，最后导出成可以分享的图或视频。</p>
-            <p>当前版本是 <b>0.4.5 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
+            <p>当前版本是 <b>0.5.0 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
             <ul class="about-list">
               ${GAMES.map((g) => `<li style="--gc:${g.color}"><span class="swatch"></span>${esc(g.name)}<b>${esc(g.source)}</b></li>`).join('')}
             </ul>
@@ -3812,7 +4499,7 @@
         <p><b>M3 · 可动</b>：时间轴播放器、视频 / GIF 导出、BGM 与音效。</p>
         <p><b>M4 · 可扩展</b>：AI 剧本工坊、更多游戏数据包、桌面与移动端打包。</p>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Preview 0.4.5 · 仅本地保存</div>
+      <div class="version-row"><span class="version-dot"></span>Preview 0.5.0 · 仅本地保存</div>
     </div></div>`;
   }
 
@@ -3831,7 +4518,7 @@
       <div class="about-block">
         <p>立绘与角色数据来自公开资料站：Kivo / BlueArcbox（蔚蓝档案）、Enka Network（原神）、StarRailRes（星穹铁道）、Atlas Academy（FGO）、Aceship（明日方舟）、AniList / Kitsu（Vocaloid 与番剧）、SEGA 官方素材（PJSK）、mc-heads / Minotar（MC）。</p>
         <p>角色形象、名称与相关设定版权归各作品及权利方所有。Altalk 是非官方同人工具，仅供学习交流，禁止商业使用。</p>
-        <p>当前是 <b>0.4.5 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
+        <p>当前是 <b>0.5.0 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
       </div>
       <div class="pill-row">
         <span class="pill">Vanilla JS</span>
@@ -3839,7 +4526,7 @@
         <span class="pill">Local-first</span>
         <span class="pill">Blueaka</span>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.4.5 · 2026.12</div>
+      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.5.0 · 2026.12</div>
     </div></div>`;
   }
 
@@ -3975,7 +4662,7 @@
             </div>
             <div class="auth-quote">「老师，今天也一起偷懒吧。」<span>— 星野 · 阿拜多斯</span></div>
           </div>
-          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.4.5</span></div>
+          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.5.0</span></div>
         </aside>
 
         <main class="auth-panel">
@@ -4011,6 +4698,8 @@
 
   function startApp(user) {
     state.authUser = user || getAuth();
+    state.cardRole = (state.authUser && state.authUser.altalk_role) || 'user';
+    applyUiStyle();
     const override = state.nameOverride;
     if (override && override.name && (!state.authUser || !override.uuid || override.uuid === state.authUser.uuid)) {
       state.profileName = override.name;
@@ -4028,6 +4717,7 @@
       if (box) box.scrollTop = box.scrollHeight;
     }, 30);
     scheduleRefresh(state.authUser);
+    loadCards();
   }
 
   function scheduleRefresh(auth) {
@@ -4043,6 +4733,7 @@
       try {
         const next = await refreshAuth(current);
         state.authUser = next;
+        if (next.altalk_role) state.cardRole = next.altalk_role;
         if (next.name && !state.nameOverride) state.profileName = next.name;
         scheduleRefresh(next);
       } catch (e) {
@@ -4179,7 +4870,8 @@
       access_token: data.access_token,
       refresh_token: data.refresh_token || auth.refresh_token,
       expires_at: Date.now() + (Number(data.expires_in) || 3600) * 1000,
-      refresh_expires_at: Date.now() + (Number(data.refresh_expires_in) || 0) * 1000
+      refresh_expires_at: Date.now() + (Number(data.refresh_expires_in) || 0) * 1000,
+      altalk_role: info.altalk_role || auth.altalk_role || 'user'
     };
     setAuth(next);
     return next;
@@ -4260,7 +4952,8 @@
         access_token: token.access_token,
         refresh_token: token.refresh_token || '',
         expires_at: Date.now() + (Number(token.expires_in) || 3600) * 1000,
-        refresh_expires_at: Date.now() + (Number(token.refresh_expires_in) || 0) * 1000
+        refresh_expires_at: Date.now() + (Number(token.refresh_expires_in) || 0) * 1000,
+        altalk_role: info.altalk_role || 'user'
       });
     } catch (e) {
       cleanupOAuthUrl();
@@ -4885,6 +5578,64 @@
       case 'ai-save':
         saveAiSettings();
         break;
+      case 'ui-style': {
+        closeMenus();
+        const style = el.dataset.style || (state.uiStyle === 'momotalk' ? 'altalk' : 'momotalk');
+        setUiStyle(style);
+        break;
+      }
+      case 'open-cards':
+        closeMenus();
+        openCards(el.dataset.tab || 'browse');
+        break;
+      case 'card-tab':
+        state.cardTab = el.dataset.tab === 'review' && isSuperAdmin() ? 'review' : 'browse';
+        renderOverlay();
+        break;
+      case 'card-game':
+        state.cardBrowseGame = el.dataset.game || 'all';
+        renderOverlay();
+        break;
+      case 'open-card':
+        closeMenus();
+        openCard(el.dataset.char);
+        break;
+      case 'edit-card':
+        openCardEdit(el.dataset.char);
+        break;
+      case 'close-card-edit':
+        closeCardEdit();
+        break;
+      case 'card-add-line': {
+        if (!state.cardEdit) break;
+        if (state.cardEdit.data.lines.length >= 12) {
+          toast('最多 12 条保留语句');
+          break;
+        }
+        state.cardEdit.data.lines.push({ topic: '', keywords: [], line: '' });
+        renderOverlay();
+        const rows = $$('.card-line-edit');
+        const last = rows[rows.length - 1];
+        if (last && last.scrollIntoView) last.scrollIntoView({ block: 'nearest' });
+        const firstInput = last && last.querySelector('input');
+        if (firstInput) firstInput.focus();
+        break;
+      }
+      case 'card-remove-line': {
+        if (!state.cardEdit) break;
+        state.cardEdit.data.lines.splice(Number(el.dataset.index), 1);
+        renderOverlay();
+        break;
+      }
+      case 'save-card':
+        saveCardRevision();
+        break;
+      case 'card-approve':
+        approveCardRevision(Number(el.dataset.id));
+        break;
+      case 'card-reject':
+        rejectCardRevision(Number(el.dataset.id));
+        break;
       case 'picker-game':
         state.pickerGame = el.dataset.game;
         renderPickerTabs();
@@ -5077,6 +5828,19 @@
       if (!t) return;
       if (t.id === 'videoHead' || t.id === 'videoTail') {
         onVideoRangeInput(t);
+        return;
+      }
+      if (t.id === 'cardSearch') {
+        state.cardBrowseQuery = t.value;
+        renderCardGrid();
+        return;
+      }
+      if (t.dataset && t.dataset.cardField) {
+        onCardFieldInput(t);
+        return;
+      }
+      if (t.dataset && t.dataset.cardLine) {
+        onCardLineInput(t);
         return;
       }
       if (t.id !== 'replayInterval' && t.id !== 'replayIntervalSetting' && t.id !== 'videoInterval') return;

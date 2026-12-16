@@ -1,13 +1,13 @@
 # Altalk · 多游戏角色聊天与剧情创作工具
 
 > 把不同作品里的角色放进同一个聊天壳里。群聊手动写台词，私聊让 DeepSeek / Agnes 等模型用角色口吻回复。   
-> 当前是 **0.4.5 预览版**：CHRS OAuth 登录 + 9 个圈子 / 669 位角色 + 群聊（可增删成员）+ AI 私聊 + 对话视频生成（可选头尾与 UI 风格）+ 本地 OpenAI 兼容代理。
+> 当前是 **0.5.0 预览版**：CHRS OAuth 登录 + 10 个圈子 / 848 位角色（全部带角色卡）+ 角色卡库与总管理员审核 + 两套聊天 UI 风格即时切换 + 群聊（可增删成员）+ AI 私聊 + 对话视频生成（可选头尾与 UI 风格）+ 本地 OpenAI 兼容代理。
 
 ![群聊与左上角导航](docs/screenshots/nav-groups.png)
 
 ![新建群聊](docs/screenshots/group-create.png)
 
-![669 位角色与 9 个圈子](docs/screenshots/roster-contacts.png)
+![角色卡库：848 位角色与 10 个圈子](docs/screenshots/cards-library.png)
 
 ![MCYT 与模组生物/人](docs/screenshots/roster-mc.png)
 
@@ -71,6 +71,35 @@ python -m http.server 5180 --bind 127.0.0.1
 
 ## 功能
 
+### 角色卡库（管理员编辑 / 总管理员审核）
+
+- 每位角色都有一张**角色卡**：基本信息（别名、身份、所属、首次登场、背景简介）、**角色性格**与多条**保留语句**（话题 / 关键词 / 遇到该话题时的代表台词）。848 位角色全部带卡。
+- 角色卡会进入 AI 私聊的 system prompt：AI 按卡上的身份、性格与保留语句回复；保留语句在对话涉及对应话题时自然说出。
+- 入口：左侧「我 → 角色卡库」、聊天右上角菜单「角色卡库」。
+- 身份与权限（存在 CHRS `users.altalk_role`，由后端校验）：
+  - **普通用户**：查看角色卡。
+  - **管理员**：可以编辑角色卡（基本信息、性格、增删/修改保留语句）并「提交审核」。提交后等待总管理员批准；同一角色由同一管理员可继续编辑待审核内容；其他管理员不能同时提交该角色。
+  - **总管理员**（全站唯一）：拥有管理员能力，并在卡库顶部看到「待审核 N」页签，可查看提交人、提交内容，选择「通过并发布」或「驳回」。通过后线上生效，AI 私聊立即使用新卡。
+- 升级前已存在的 19 个 CHRS 账号都获得了管理员身份（18 个 `admin`，原有 `site_owner` 账号 1 个 `super_admin`）；之后新注册账号默认为普通用户。
+- 已发布卡与待审核修改保存在 CHRS 后端 MySQL；静态种子卡在 `assets/js/cards.js`，修改必须通过审核，不会直接改静态文件。
+- 详细结构与接口见 [docs/cards.md](docs/cards.md)。
+
+![角色卡库](docs/screenshots/cards-library.png)
+
+![查看角色卡](docs/screenshots/card-view.png)
+
+![编辑角色卡](docs/screenshots/card-edit.png)
+
+![总管理员审核待审核修改](docs/screenshots/cards-review.png)
+
+### 聊天 UI 风格切换
+
+- 两套界面随选随切：**MomoTalk 经典**（接近游戏原版）与 **Altalk 原创**（奶油纸感、白底气泡、渐变己方气泡），切换立即生效并记住。
+- 入口：聊天头部右上角的切换按钮；聊天右上角菜单的「经典 / 原创」；生成视频窗口也有独立的两套画面风格可选。
+- 移动端同样可用（头部保留图标按钮，菜单里也可切）。
+
+![Altalk 原创风格聊天界面](docs/screenshots/ui-altalk.png)
+
 ### 群聊（无 AI）
 
 - 左侧「群聊」Tab：群列表 + 右侧群对话。
@@ -112,8 +141,8 @@ python -m http.server 5180 --bind 127.0.0.1
 ### 联系人 / AI 私聊
 
 - 左侧「联系人」Tab：作品分组 → 角色列表，点角色进入右侧 AI 私聊。
-- 角色第一次点开时才创建会话，不会预生成 669 个空对话。
-- **253 位**角色已接入 AI；新增的 **416 位**冷门/待补角色统一标「敬请期待」，点开只提示、不创建 AI 会话。群聊仍可手动选择这些角色发言。
+- 角色第一次点开时才创建会话，不会预生成 848 个空对话。
+- **432 位**角色已接入 AI；其余 **416 位**（主要是 BA 冷门角色与部分番剧角色）统一标「敬请期待」，点开只提示、不创建 AI 会话（角色卡仍可查看）。群聊仍可手动选择这些角色发言。
 - AI 回复保存在本机，群聊永远不会调用 AI。
 - 支持角色口吻 system prompt、流式前的 typing 状态、失败提示和接口配置。
 
@@ -121,7 +150,7 @@ python -m http.server 5180 --bind 127.0.0.1
 
 ### 数据
 
-9 个圈子 / 669 位角色（253 位可 AI，416 位标「敬请期待」）：
+10 个圈子 / 848 位角色（432 位可 AI，416 位标「敬请期待」）：
 
 | 分区 | 可 AI / 总数 | 来源 |
 |---|---:|---|
@@ -135,9 +164,16 @@ python -m http.server 5180 --bind 127.0.0.1
 | 模组生物/人 | 12 / 12 | 都市传说、突变生物、Verity 变体 |
 | Project SEKAI | 20 / 20 | 官方立绘 |
 | 热门番剧 | 33 / 105 | AniList / Kitsu |
+| 东方Project | 179 / 179 | THBWiki 官方角色列表 |
 
 Minecraft 分类共 36 位：24 位 YouTuber + 12 位模组生物/人。Verity 变体包括 **Verity、Falsity、Lovity、Zoria**。
 新增的 416 位里，非 BA 角色用首字 + 游戏色占位；BA 已换成 SchaleDB 的真实立绘。
+
+### 东方Project
+
+- 角色名单取自 **THBWiki《官方角色列表》**（`https://thwiki.cc/官方角色列表`），覆盖正作、旧作、出版物、音乐 CD 等登场角色，共 **179** 位（含博丽灵梦（旧作角色）等独立条目）。
+- 数据在 `assets/js/touhou.js`（新圈子 `th:东方Project`，角色 id `th:001`–`th:179`，标签标明正作 / 旧作游戏 / 刊物 / 音乐 CD 等出处）；头像为对应的本地文件 `assets/img/avatars/th_*.png`。
+- 179 位全部可 AI，且全部有角色卡。
 
 ### 蔚蓝档案 · SchaleDB
 
@@ -162,6 +198,7 @@ Minecraft 分类共 36 位：24 位 YouTuber + 12 位模组生物/人。Verity �
 - Minecraft：mc-heads、原始皮肤站；Verity 变体为本地 SVG/皮肤。
 - Project SEKAI：官方角色立绘。
 - 热门番剧：AniList / Kitsu。
+- 东方Project：THBWiki《官方角色列表》（角色名、出处标签与本地头像）。
 
 非 BA 角色仍有部分按名字匹配，头像可能不准；BA 已统一使用 SchaleDB 的 Id，不再依赖名字匹配。其他作品想换库时，给出来源和角色 ID 规则即可逐批重建。
 
@@ -176,7 +213,9 @@ assets/
   js/roster.js      # Vocaloid / MCYT / PJSK / 番剧扩展
   js/mcyt.js        # MCYT 与模组角色补充
   js/roster-more.js # 补全角色（未接入 AI，显示「敬请期待」）
-  js/app.js         # 渲染、会话、AI 私聊、视频生成、登录
+  js/touhou.js      # 东方Project 179 位角色（THBWiki 官方角色列表）
+  js/cards.js       # 848 位角色的静态种子角色卡
+  js/app.js         # 渲染、会话、AI 私聊、角色卡库、视频生成、登录
   fonts/Blueaka.woff2
   img/avatars/      # SchaleDB 立绘 + 各圈子头像；缺失时用首字占位
 scripts/
@@ -191,6 +230,7 @@ server/
   config.example.json # 配置模板（复制为 config.json 再填 key）
 docs/
   chrs-oauth.md
+  cards.md           # 角色卡结构、权限与审核流程
   ai-chat.md
   screenshots/
 ```
@@ -205,6 +245,8 @@ docs/
 ```
 
 `ai: false` 会显示「敬请期待」，点开只提示、不创建 AI 会话；`img: ''` 会自动用名字首字 + 游戏色占位。新圈子仍在 `data.js` 的 `GAMES` 里加 `{ id, name, short, color, soft, header, source }`。
+
+角色卡在 `assets/js/cards.js`（`window.ALTALK_CARDS`，按角色 id 存 `{ basic, personality, lines }`）。新角色至少要补一条静态种子卡才能通过卡库查看；日常修改角色卡请走管理员编辑 → 总管理员审核，不要手改这个文件。
 
 ## 素材与声明
 

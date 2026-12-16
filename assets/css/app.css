@@ -5480,3 +5480,818 @@ label.settings-range {
     font-size: 16px;
   }
 }
+
+/* ============================================================
+   Altalk 0.5 — 角色卡库 / 编辑审核 / 聊天 UI 切换
+   ============================================================ */
+.ui-toggle-btn {
+  width: auto !important;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ui-toggle-label {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+}
+.pop-style {
+  padding: 4px 9px 8px;
+}
+.pop-style-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.ui-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  background: #f2f4f8;
+  border-radius: 10px;
+}
+.ui-opt {
+  height: 28px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #5b6472;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.ui-opt:hover {
+  color: var(--ink);
+}
+.ui-opt.active {
+  background: #fff;
+  color: var(--accent-ink);
+  box-shadow: 0 1px 4px rgba(16, 24, 40, 0.12);
+}
+
+/* Altalk 原创 UI 主题 */
+body[data-ui='altalk'] {
+  --chat-bg: #f6efe3;
+  --bubble-them: #ffffff;
+  --bubble-them-text: #2f2b26;
+  --bubble-me: #e06987;
+  --bubble-me-text: #ffffff;
+}
+body[data-ui='altalk'] .chat-pane {
+  background: linear-gradient(180deg, #fbf6ec, #f1e7d7);
+}
+body[data-ui='altalk'] .chat-head {
+  margin: 14px max(14px, calc((100% - 880px) / 2)) 0;
+  height: 62px;
+  border-radius: 18px;
+  border: 1px solid #eadfce;
+  background: #fffdf9;
+  box-shadow: 0 10px 28px rgba(80, 55, 25, 0.1);
+  backdrop-filter: none;
+}
+body[data-ui='altalk'] .chat-head::before {
+  display: none;
+}
+body[data-ui='altalk'] .messages {
+  background: transparent;
+  padding-top: 18px;
+}
+body[data-ui='altalk'] .bubble {
+  font-family: var(--ui-font);
+}
+body[data-ui='altalk'] .msg.them .bubble {
+  background: #fff;
+  color: #2f2b26;
+  border: 1px solid #eadfce;
+  box-shadow: 0 8px 22px rgba(80, 55, 25, 0.1);
+  border-radius: 16px;
+}
+body[data-ui='altalk'] .msg.them.first .bubble {
+  border-top-left-radius: 16px;
+}
+body[data-ui='altalk'] .msg.me .bubble {
+  background: linear-gradient(135deg, var(--gc, #ee8ea3), var(--gc-header, #d96884));
+  color: #fff;
+  border: none;
+  border-radius: 16px;
+  box-shadow: 0 10px 22px rgba(120, 55, 70, 0.18);
+}
+body[data-ui='altalk'] .msg-name {
+  color: #8b7a68;
+}
+body[data-ui='altalk'] .day span {
+  background: rgba(255, 253, 249, 0.9);
+  border-color: #eadfce;
+  color: #8b7a68;
+}
+body[data-ui='altalk'] .msg-system .narration-card {
+  border: 1px solid #3f382f;
+  border-left: 3px solid var(--gc, #e0aa2e);
+  background: #2f2a24;
+  box-shadow: 0 10px 24px rgba(30, 20, 10, 0.22);
+}
+body[data-ui='altalk'] .msg-system .narration-head {
+  color: #f0c36a;
+}
+body[data-ui='altalk'] .msg-system .narration-text {
+  color: #f3ead9;
+}
+body[data-ui='altalk'] .composer-wrap {
+  background: rgba(251, 246, 236, 0.92);
+  border-top-color: #eadfce;
+}
+body[data-ui='altalk'] .chat-menu-pop .ui-opt.active {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+
+/* 角色卡库 */
+.modal.card-modal {
+  width: min(880px, 100%);
+  max-height: min(88vh, 860px);
+}
+.modal.card-view-modal {
+  width: min(720px, 100%);
+  max-height: min(88vh, 840px);
+}
+.modal.card-edit-modal {
+  width: min(760px, 100%);
+  max-height: min(90vh, 900px);
+}
+.card-toolbar {
+  flex: none;
+  padding: 0 20px 10px;
+}
+.card-tabs {
+  display: flex;
+  gap: 6px;
+}
+.card-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #5b6472;
+}
+.card-tab em {
+  font-style: normal;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #f1f3f7;
+  color: #6b7280;
+}
+.card-tab em.is-alert {
+  background: #fff1ef;
+  color: #d92d20;
+}
+.card-tab.active {
+  border-color: #b7c9fb;
+  background: #f4f7ff;
+  color: var(--accent-ink);
+}
+.card-role-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #6b7280;
+  background: #f7f8fa;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.card-role-note .icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.card-modal-body,
+.card-edit-body,
+.card-view-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 20px 18px;
+}
+.card-search {
+  margin-bottom: 10px;
+}
+.card-game-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.card-game-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: #fff;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #5b6472;
+}
+.card-game-chip em {
+  font-style: normal;
+  font-weight: 600;
+  font-size: 10px;
+  color: #9aa1ab;
+}
+.card-game-chip.active {
+  background: var(--accent-soft);
+  border-color: #b7c9fb;
+  color: var(--accent-ink);
+}
+.card-game-chip.active em {
+  color: var(--accent-ink);
+  opacity: 0.7;
+}
+.card-grid-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.card-error-note {
+  color: #b54708;
+  background: #fffaeb;
+  border-radius: 6px;
+  padding: 2px 6px;
+}
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.card-tile {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  text-align: left;
+  transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
+}
+.card-tile:hover {
+  border-color: #c6d4fb;
+  box-shadow: 0 6px 18px rgba(23, 43, 77, 0.08);
+  transform: translateY(-1px);
+}
+.card-tile-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.card-tile-copy b {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card-tile-copy small {
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 1px;
+}
+.card-tile-side {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #98a2b3;
+  font-size: 10px;
+}
+.card-tile-side .icon {
+  width: 15px;
+  height: 15px;
+}
+.card-tile-side em {
+  font-style: normal;
+}
+.card-tile.is-empty {
+  background: #fafbfc;
+}
+.pending-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #f79009;
+  box-shadow: 0 0 0 3px #fef0c7;
+}
+.card-more {
+  grid-column: 1 / -1;
+  text-align: center;
+  font-size: 11px;
+  color: var(--muted);
+  padding: 6px;
+}
+.card-empty {
+  grid-column: 1 / -1;
+  padding: 36px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* 角色卡查看 */
+.card-view-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 2px 0 12px;
+}
+.card-view-id {
+  min-width: 0;
+}
+.card-view-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.card-view-name b {
+  font-size: 17px;
+  color: var(--ink);
+}
+.card-view-tag {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.game-pill {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--gc, var(--accent-ink));
+  background: var(--gc-soft, var(--accent-soft));
+  border-radius: 5px;
+  padding: 2px 6px;
+}
+.card-pending-note {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #fffaeb;
+  border: 1px solid #fedf89;
+  color: #93370d;
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.card-pending-note.error {
+  background: #fef3f2;
+  border-color: #fecdca;
+  color: #b42318;
+}
+.card-pending-note .icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin-top: 1px;
+}
+.card-view-sections,
+.review-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.review-sections {
+  gap: 10px;
+}
+.card-section h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 7px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+.card-section h4 em,
+.card-edit-section h4 em {
+  font-style: normal;
+  font-weight: 600;
+  font-size: 10px;
+  letter-spacing: 0;
+  color: var(--faint);
+}
+.card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: #f8f9fb;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.card-meta-row {
+  display: grid;
+  grid-template-columns: 58px 1fr;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.card-meta-row > span {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 11px;
+}
+.card-meta-row p {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.card-alias {
+  display: inline-block;
+  font-style: normal;
+  font-size: 11px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 1px 6px;
+  margin: 0 4px 2px 0;
+  color: #4b5563;
+}
+.card-personality {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #374151;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.card-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.card-line {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 9px 11px;
+  background: #fff;
+}
+.card-line-topic {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #4b5563;
+  margin-bottom: 5px;
+}
+.card-line-topic b {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #98a2b3;
+}
+.card-keywords {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.card-keywords em {
+  font-style: normal;
+  font-size: 10px;
+  color: #6b7280;
+  background: #f2f4f8;
+  border-radius: 5px;
+  padding: 1px 5px;
+}
+.card-line-text {
+  font-size: 13px;
+  line-height: 1.65;
+  color: #1f2937;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.card-line-text::before {
+  content: '“';
+  color: #c7cdd6;
+}
+.card-line-text::after {
+  content: '”';
+  color: #c7cdd6;
+}
+.card-empty-inline {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 8px 0;
+}
+.card-view-actions,
+.card-edit-actions {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+  background: #fcfcfd;
+}
+
+/* 审核列表 */
+.card-review-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  text-align: center;
+  padding: 48px 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.card-review-empty .icon {
+  width: 28px;
+  height: 28px;
+  color: #12b76a;
+}
+.card-review-empty b {
+  color: var(--ink);
+  font-size: 14px;
+}
+.review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.review-card {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  overflow: hidden;
+}
+.review-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  background: #fbfbfc;
+  border-bottom: 1px solid var(--line);
+}
+.review-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.review-title b {
+  font-size: 13px;
+  color: var(--ink);
+}
+.review-title small {
+  font-size: 10.5px;
+  color: var(--muted);
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.review-badge {
+  flex: none;
+  font-size: 10px;
+  font-weight: 700;
+  color: #b54708;
+  background: #fffaeb;
+  border: 1px solid #fedf89;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+.review-note {
+  padding: 8px 12px 0;
+  font-size: 11.5px;
+  color: #6b7280;
+}
+.review-sections {
+  padding: 10px 12px;
+}
+.review-sections .card-meta {
+  background: #fafbfc;
+}
+.review-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 12px;
+  border-top: 1px solid var(--line);
+  background: #fcfcfd;
+  flex-wrap: wrap;
+}
+.review-spacer {
+  flex: 1;
+}
+.review-actions .rename-save {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+/* 角色卡编辑 */
+.card-edit-section {
+  padding: 12px 0 4px;
+  border-bottom: 1px dashed var(--line);
+}
+.card-edit-section:last-of-type {
+  border-bottom: none;
+}
+.card-edit-section h4 {
+  margin: 0 0 9px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+}
+.card-edit-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+.card-edit-section-head h4 {
+  margin: 0;
+}
+.card-edit-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+.card-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 9px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #5b6472;
+}
+.card-field > span em {
+  font-style: normal;
+  font-weight: 500;
+  color: var(--faint);
+  font-size: 10px;
+  margin-left: 4px;
+}
+.card-field input,
+.card-field textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 400;
+  padding: 8px 10px;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.card-field textarea {
+  resize: vertical;
+  line-height: 1.55;
+  min-height: 38px;
+}
+.card-field input:focus,
+.card-field textarea:focus {
+  border-color: #9db7fa;
+  box-shadow: 0 0 0 3px rgba(59, 110, 246, 0.1);
+}
+.card-edit-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+.card-line-edit {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 9px 10px 2px;
+  background: #fafbfc;
+}
+.card-line-edit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 7px;
+}
+.card-line-edit-head b {
+  font-size: 11.5px;
+  font-weight: 650;
+  color: #4b5563;
+}
+.card-line-edit .card-field {
+  margin-bottom: 7px;
+}
+.card-line-edit .card-edit-grid {
+  margin-bottom: 0;
+}
+.card-add-line-btn {
+  height: 28px;
+  padding: 0 9px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  color: var(--accent-ink);
+  border-color: #cfdcfd;
+  background: #f5f8ff;
+}
+.card-add-line-btn .icon {
+  width: 12px;
+  height: 12px;
+}
+.card-edit-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: #fef3f2;
+  border: 1px solid #fecdca;
+  color: #b42318;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.card-edit-error .icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin-top: 1px;
+}
+
+@media (max-width: 820px) {
+  .chat-actions .ui-toggle-btn {
+    padding: 0 7px;
+  }
+  .chat-actions .ui-toggle-btn .ui-toggle-label {
+    display: none;
+  }
+  .chat-actions .card-head-btn {
+    display: none;
+  }
+}
+@media (max-width: 560px) {
+  .overlay {
+    padding: 12px;
+  }
+  .card-grid {
+    grid-template-columns: 1fr;
+  }
+  .card-edit-grid {
+    grid-template-columns: 1fr;
+  }
+  .card-modal-body,
+  .card-edit-body,
+  .card-view-body {
+    padding: 0 14px 14px;
+  }
+  .card-toolbar {
+    padding: 0 14px 10px;
+  }
+  .card-view-actions,
+  .card-edit-actions {
+    padding: 10px 14px;
+  }
+  .card-view-top .avatar {
+    width: 52px;
+    height: 52px;
+  }
+  .review-actions .review-spacer {
+    flex: none;
+    flex-basis: 100%;
+    height: 0;
+  }
+}
+@media (max-width: 390px) {
+  .card-tile-copy small {
+    display: none;
+  }
+}
