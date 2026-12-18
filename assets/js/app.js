@@ -42,7 +42,8 @@
   const AI_DEFAULT_MODEL = 'deepseek-chat';
   const AI_PRESETS = {
     deepseek: { label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', model: 'deepseek-chat' },
-    agnes: { label: 'Agnes', baseUrl: 'https://apihub.agnes-ai.com/v1', model: 'agnes-2.5-flash' },
+    'agnes-intl': { label: 'Agnes · 海外源（国际站）', baseUrl: 'https://apihub.agnes-ai.com/v1', model: 'agnes-2.5-flash' },
+    'agnes-cn': { label: 'Agnes · 国内源（国内站）', baseUrl: 'https://api.agnes-ai.cn/v1', model: 'agnes-2.5-flash' },
     openai: { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' }
   };
 
@@ -61,18 +62,37 @@
   };
 
   function defaultAiConfig() {
-    return { endpoint: AI_DEFAULT_ENDPOINT, key: '', baseUrl: AI_DEFAULT_BASE, model: AI_DEFAULT_MODEL };
+    return { endpoint: AI_DEFAULT_ENDPOINT, key: '', baseUrl: AI_DEFAULT_BASE, model: AI_DEFAULT_MODEL, keys: {} };
+  }
+
+  function normalizeAiBase(value) {
+    return String(value || '').trim().replace(/\/+$/, '');
+  }
+
+  function aiKeyFor(baseUrl) {
+    const key = normalizeAiBase(baseUrl);
+    const keys = (state.ai && state.ai.keys) || {};
+    return keys[key] || (state.ai && normalizeAiBase(state.ai.baseUrl) === key ? state.ai.key : '') || '';
   }
 
   function loadAiConfig() {
     try {
       const raw = JSON.parse(localStorage.getItem(AI_CONFIG_KEY) || 'null');
       if (!raw || typeof raw !== 'object') return defaultAiConfig();
+      const baseUrl = normalizeAiBase(raw.baseUrl) || AI_DEFAULT_BASE;
+      const keys = {};
+      if (raw.keys && typeof raw.keys === 'object') {
+        Object.keys(raw.keys).forEach((k) => {
+          if (typeof raw.keys[k] === 'string' && raw.keys[k]) keys[normalizeAiBase(k)] = raw.keys[k];
+        });
+      }
+      if (raw.key) keys[baseUrl] = String(raw.key);
       return {
         endpoint: String(raw.endpoint || AI_DEFAULT_ENDPOINT).trim() || AI_DEFAULT_ENDPOINT,
         key: String(raw.key || ''),
-        baseUrl: String(raw.baseUrl || AI_DEFAULT_BASE).trim() || AI_DEFAULT_BASE,
-        model: String(raw.model || AI_DEFAULT_MODEL).trim() || AI_DEFAULT_MODEL
+        baseUrl,
+        model: String(raw.model || AI_DEFAULT_MODEL).trim() || AI_DEFAULT_MODEL,
+        keys
       };
     } catch (e) {
       return defaultAiConfig();
@@ -286,7 +306,7 @@
   }
 
   /* ---------------- chat UI style ---------------- */
-  const UI_STYLE_NAMES = { momotalk: 'MomoTalk 经典', altalk: 'Altalk 原创' };
+  const UI_STYLE_NAMES = { momotalk: 'Momotalk', altalk: 'Altalk' };
 
   function applyUiStyle() {
     if (typeof document === 'undefined' || !document.body) return;
@@ -703,7 +723,7 @@
       <button class="settings-row" data-action="about">
         <span class="settings-icon">${icon('i-info')}</span>
         <span class="settings-label">关于 Altalk</span>
-        <span class="settings-value">0.5.0</span>
+        <span class="settings-value">0.5.2</span>
         ${icon('i-chevron', 'chev')}
       </button>
       <button class="settings-row danger" data-action="reset">
@@ -757,7 +777,7 @@
         </svg>
       </span>
       <h2>${contacts ? '选择一位角色，开始 AI 私聊' : '还没有打开群聊'}</h2>
-      <p>${contacts ? '左边是全部角色。点一位角色，DeepSeek 会按角色口吻回复；群聊里没有 AI。' : '左边是群聊列表。群聊里没有 AI，所有台词都由你选择身份发送。'}</p>
+      <p>${contacts ? `左边是全部角色。点一位角色，${esc(aiPresetLabel(state.ai.baseUrl, state.ai.model))} 会按角色口吻回复；群聊里没有 AI。` : '左边是群聊列表。群聊里没有 AI，所有台词都由你选择身份发送。'}</p>
       ${contacts
         ? `<button class="btn-new" data-action="tab" data-tab="private">${icon('i-users')}<span>去群聊</span></button>`
         : `<button class="btn-new" data-action="new-chat">${icon('i-plus')}<span>新建群聊</span></button>`}
@@ -776,12 +796,12 @@
 
   function speakerPlaceholder(sp, c, s) {
     if (!isGroup(s)) return `和 ${c.name} 说点什么…`;
-    if (sp === 'story') return '输入羁绊剧情标题（可留空）';
-    if (sp === 'choice') return '输入回复选项，用 / 分隔（可留空）';
-    if (sp === 'system') return '输入系统消息（可留空）';
+    if (sp === 'story') return '输入羁绊剧情标题';
+    if (sp === 'choice') return '输入回复选项，用 / 分隔';
+    if (sp === 'system') return '输入系统消息';
     const picked = typeof sp === 'string' && sp.indexOf('char:') === 0 ? CHAR_MAP[sp.slice(5)] : null;
-    if (picked) return `以 ${picked.name} 的身份发送…`;
-    return `以 ${state.profileName} 的身份发送…`;
+    if (picked) return `以 ${picked.name} 发送…`;
+    return `以 ${state.profileName} 发送…`;
   }
 
   function speakerChipsHTML(s, c) {
@@ -846,7 +866,7 @@
           <div class="chat-actions">
             ${isG ? `<button class="icon-btn group-add-btn" data-action="group-add" title="添加成员" aria-label="添加成员">${icon('i-plus')}</button>
             <button class="icon-btn group-info-btn" data-action="group-info" title="群成员与身份" aria-label="群成员与身份">${icon('i-users')}</button>` : ''}
-            <button class="icon-btn ui-toggle-btn" data-action="ui-style" title="切换聊天 UI 风格（当前：${UI_STYLE_NAMES[state.uiStyle]}）" aria-label="切换聊天 UI 风格">${icon('i-spark')}<span class="ui-toggle-label">${state.uiStyle === 'altalk' ? '原创' : '经典'}</span></button>
+            <button class="icon-btn ui-toggle-btn" data-action="ui-style" title="切换聊天 UI 风格（当前：${UI_STYLE_NAMES[state.uiStyle]}）" aria-label="切换聊天 UI 风格">${icon('i-spark')}<span class="ui-toggle-label">${state.uiStyle === 'altalk' ? 'Momotalk' : 'Altalk'}</span></button>
             ${isG ? '' : `<button class="icon-btn card-head-btn" data-action="open-card" data-char="${esc(c.id)}" title="查看角色卡" aria-label="查看角色卡">${icon('i-book')}</button>`}
             ${replayControl}
             <button class="icon-btn export-btn" data-action="export" title="导出图片" aria-label="导出图片">${icon('i-download')}</button>
@@ -861,8 +881,8 @@
           <div class="pop-style">
             <div class="pop-style-label">聊天 UI 风格</div>
             <div class="ui-switch" role="group" aria-label="切换聊天 UI 风格">
-              <button type="button" class="ui-opt ${state.uiStyle === 'momotalk' ? 'active' : ''}" data-action="ui-style" data-style="momotalk" aria-pressed="${state.uiStyle === 'momotalk'}">经典</button>
-              <button type="button" class="ui-opt ${state.uiStyle === 'altalk' ? 'active' : ''}" data-action="ui-style" data-style="altalk" aria-pressed="${state.uiStyle === 'altalk'}">原创</button>
+              <button type="button" class="ui-opt ${state.uiStyle === 'momotalk' ? 'active' : ''}" data-action="ui-style" data-style="momotalk" aria-pressed="${state.uiStyle === 'momotalk'}">Momotalk</button>
+              <button type="button" class="ui-opt ${state.uiStyle === 'altalk' ? 'active' : ''}" data-action="ui-style" data-style="altalk" aria-pressed="${state.uiStyle === 'altalk'}">Altalk</button>
             </div>
           </div>
           ${isG
@@ -893,7 +913,7 @@
               ? `<div class="speaker-row" aria-label="选择发送身份">${speakerChipsHTML(s, c)}</div>`
               : `<div class="ai-strip">
                   <span class="ai-orb">${icon('i-sparkles')}</span>
-                  <span class="ai-strip-copy"><b>DeepSeek</b> 会以 ${esc(c.name)} 的口吻回复</span>
+                  <span class="ai-strip-copy"><b>${esc(aiPresetLabel(state.ai.baseUrl, state.ai.model))}</b> 会以 ${esc(c.name)} 的口吻回复</span>
                   <button class="ai-settings-link" data-action="ai-settings">接口设置</button>
                 </div>`
           }
@@ -930,7 +950,7 @@
         box.innerHTML = `<div class="chat-empty" style="min-height:100%;justify-content:center">
           ${avatarHTML(c, 'av-64')}
           <h3>和 ${esc(c.name)} 开始 AI 私聊</h3>
-          <p>${esc(c.section || g.name)} · ${esc(c.tag)}。DeepSeek 会以 ${esc(c.name)} 的口吻回复，对话只保存在本机。</p>
+          <p>${esc(c.section || g.name)} · ${esc(c.tag)}。${esc(aiPresetLabel(state.ai.baseUrl, state.ai.model))} 会以 ${esc(c.name)} 的口吻回复，对话只保存在本机。</p>
           <div class="starters">
             ${STARTERS.map((t) => `<button class="starter" data-action="starter" data-text="${esc(t)}">${esc(t)}</button>`).join('')}
           </div>
@@ -1577,12 +1597,33 @@
     }
   }
 
+  let aiKeyDrafts = {};
+
+  function aiPresetLabel(baseUrl, model) {
+    const preset = AI_PRESETS[aiPresetFor(baseUrl, model)];
+    if (preset) return preset.label;
+    const byBase = Object.values(AI_PRESETS).find((p) => p.baseUrl === normalizeAiBase(baseUrl));
+    return byBase ? byBase.label : '自定义接口';
+  }
+
   function saveAiConfig(next) {
+    const baseUrl = normalizeAiBase(next.baseUrl) || AI_DEFAULT_BASE;
+    const key = String(next.key || '');
+    const keys = {};
+    Object.keys((state.ai && state.ai.keys) || {}).forEach((k) => {
+      if (state.ai.keys[k]) keys[normalizeAiBase(k)] = state.ai.keys[k];
+    });
+    Object.keys(aiKeyDrafts || {}).forEach((k) => {
+      if (aiKeyDrafts[k]) keys[normalizeAiBase(k)] = aiKeyDrafts[k];
+    });
+    if (key) keys[baseUrl] = key;
+    else delete keys[baseUrl];
     state.ai = {
       endpoint: String(next.endpoint || AI_DEFAULT_ENDPOINT).trim() || AI_DEFAULT_ENDPOINT,
-      key: String(next.key || ''),
-      baseUrl: String(next.baseUrl || AI_DEFAULT_BASE).trim() || AI_DEFAULT_BASE,
-      model: String(next.model || AI_DEFAULT_MODEL).trim() || AI_DEFAULT_MODEL
+      key,
+      baseUrl,
+      model: String(next.model || AI_DEFAULT_MODEL).trim() || AI_DEFAULT_MODEL,
+      keys
     };
     try {
       localStorage.setItem(AI_CONFIG_KEY, JSON.stringify(state.ai));
@@ -1592,7 +1633,8 @@
   }
 
   function aiPresetFor(baseUrl, model) {
-    const match = Object.entries(AI_PRESETS).find(([, p]) => p.baseUrl === baseUrl && p.model === model);
+    const base = normalizeAiBase(baseUrl);
+    const match = Object.entries(AI_PRESETS).find(([, p]) => p.baseUrl === base && p.model === model);
     return match ? match[0] : 'custom';
   }
 
@@ -1601,12 +1643,26 @@
     if (!p) return;
     const base = $('#aiBaseUrl');
     const model = $('#aiModel');
-    if (base) base.value = p.baseUrl;
-    if (model) model.value = p.model;
+    const key = $('#aiKey');
+    if (base && key) {
+      const oldBase = normalizeAiBase(base.value);
+      if (oldBase) aiKeyDrafts[oldBase] = key.value.trim();
+      base.value = p.baseUrl;
+      if (model) model.value = p.model;
+      key.value = aiKeyDrafts[p.baseUrl] || aiKeyFor(p.baseUrl) || '';
+    } else {
+      if (base) base.value = p.baseUrl;
+      if (model) model.value = p.model;
+    }
   }
 
   function openAiSettings() {
     state.modal = 'ai';
+    aiKeyDrafts = {};
+    Object.keys(state.ai.keys || {}).forEach((k) => {
+      aiKeyDrafts[normalizeAiBase(k)] = state.ai.keys[k];
+    });
+    if (state.ai.key) aiKeyDrafts[normalizeAiBase(state.ai.baseUrl)] = state.ai.key;
     renderOverlay();
     window.setTimeout(() => {
       const preset = $('#aiPreset');
@@ -1641,9 +1697,11 @@
       }
       return;
     }
+    const keyValue = key ? key.value.trim() : '';
+    aiKeyDrafts[normalizeAiBase(baseValue)] = keyValue;
     saveAiConfig({
       endpoint: endpointValue,
-      key: key ? key.value.trim() : '',
+      key: keyValue,
       baseUrl: baseValue,
       model: model ? model.value.trim() : AI_DEFAULT_MODEL
     });
@@ -2429,8 +2487,8 @@
   const VIDEO_UI_FONT = '"Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif';
   const VIDEO_CHAT_FONT = '"Blueaka", "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif';
   const VIDEO_STYLES = [
-    { id: 'momotalk', name: 'MomoTalk 经典', desc: '深色学生气泡 · 蓝色己方气泡 · 贴近游戏原版' },
-    { id: 'altalk', name: 'Altalk 原创', desc: '奶油纸感 · 白底气泡 · 渐变己方气泡' }
+    { id: 'momotalk', name: 'Momotalk', desc: '游戏原版 · 深色学生气泡 · 蓝色己方气泡' },
+    { id: 'altalk', name: 'Altalk', desc: '奶油纸感 · 白底气泡 · 渐变己方气泡' }
   ];
   const recordImages = new Map();
 
@@ -2506,7 +2564,7 @@
     if (styleId === 'altalk') {
       return {
         id: 'altalk',
-        name: 'Altalk 原创',
+        name: 'Altalk',
         fontChat: VIDEO_UI_FONT,
         accent,
         accentDeep: videoShade(accent, -0.28),
@@ -2518,7 +2576,7 @@
     }
     return {
       id: 'momotalk',
-      name: 'MomoTalk 经典',
+      name: 'Momotalk',
       fontChat: VIDEO_CHAT_FONT,
       accent,
       accentDeep: videoShade(accent, -0.2),
@@ -2542,9 +2600,14 @@
       ctx.font = `28px ${theme.fontChat}`;
       const lines = recordWrap(ctx, m.text || '', 760);
       const textW = Math.max(...lines.map((l) => ctx.measureText(l).width), 10);
-      const cardW = Math.min(900, Math.max(380, textW + 76));
-      const h = 26 + 34 + 10 + lines.length * 42 + 24;
-      return { ...base, h, cardW, lines, time: m.time || '' };
+      if (theme.id === 'altalk') {
+        const cardW = Math.min(900, Math.max(380, textW + 76));
+        const h = 26 + 34 + 10 + lines.length * 42 + 24;
+        return { ...base, h, cardW, lines, time: m.time || '' };
+      }
+      const cardW = Math.min(880, Math.max(240, textW + 72));
+      const h = 24 + lines.length * 42 + 24;
+      return { ...base, h, cardW, lines };
     }
     if (kind === 'story') {
       ctx.font = `bold 31px ${theme.fontChat}`;
@@ -2726,7 +2789,7 @@
       ctx.textAlign = 'center';
       ctx.fillStyle = '#A08B76';
       ctx.font = `18px ${VIDEO_UI_FONT}`;
-      ctx.fillText('Altalk · 原创排版', W / 2, H - 34);
+      ctx.fillText('Altalk', W / 2, H - 34);
       ctx.fillStyle = g.color;
       ctx.beginPath();
       ctx.arc(W / 2 - 104, H - 40, 5, 0, Math.PI * 2);
@@ -2766,7 +2829,7 @@
     ctx.textAlign = 'center';
     ctx.fillStyle = '#94A3B8';
     ctx.font = `18px ${VIDEO_UI_FONT}`;
-    ctx.fillText('Altalk · MomoTalk 排版', W / 2, H - 34);
+    ctx.fillText('Altalk · Momotalk', W / 2, H - 34);
     ctx.fillStyle = g.color;
     ctx.fillRect(W / 2 + 116, H - 44, 8, 8);
   }
@@ -2779,51 +2842,43 @@
     if (b.kind === 'system') {
       const x = (W - b.cardW) / 2;
       if (theme.id === 'altalk') {
-        ctx.fillStyle = '#2B231B';
-        recordRoundRect(ctx, x, 0, b.cardW, b.h, 28);
+        ctx.save();
+        ctx.shadowColor = 'rgba(120,85,35,.16)';
+        ctx.shadowBlur = 24;
+        ctx.shadowOffsetY = 8;
+        ctx.fillStyle = '#FFFDF7';
+        recordRoundRect(ctx, x, 0, b.cardW, b.h, 26);
         ctx.fill();
-        ctx.fillStyle = '#F2CF88';
+        ctx.restore();
+        ctx.strokeStyle = '#E7D7BD';
+        ctx.lineWidth = 2;
+        recordRoundRect(ctx, x, 0, b.cardW, b.h, 26);
+        ctx.stroke();
+        ctx.fillStyle = g.color;
         recordRoundRect(ctx, x + 30, 28, 6, 26, 3);
         ctx.fill();
         ctx.font = `bold 22px ${VIDEO_UI_FONT}`;
         ctx.textAlign = 'left';
-        ctx.fillStyle = '#F2CF88';
+        ctx.fillStyle = theme.accentDeep;
         ctx.fillText('旁白', x + 46, 48);
         if (b.time) {
           ctx.textAlign = 'right';
           ctx.font = `20px ${VIDEO_UI_FONT}`;
-          ctx.fillStyle = '#C7B49A';
+          ctx.fillStyle = '#B08A5A';
           ctx.fillText(b.time, x + b.cardW - 30, 48);
         }
         ctx.textAlign = 'left';
         ctx.font = `28px ${theme.fontChat}`;
-        ctx.fillStyle = '#FFF6E6';
+        ctx.fillStyle = '#4A3A26';
         b.lines.forEach((line, i) => ctx.fillText(line, x + 32, 96 + i * 42));
       } else {
-        ctx.fillStyle = '#FFF8E6';
-        recordRoundRect(ctx, x, 0, b.cardW, b.h, 22);
+        ctx.fillStyle = '#E1E7EC';
+        recordRoundRect(ctx, x, 0, b.cardW, b.h, 20);
         ctx.fill();
-        ctx.strokeStyle = '#E0AA2E';
-        ctx.lineWidth = 2;
-        recordRoundRect(ctx, x, 0, b.cardW, b.h, 22);
-        ctx.stroke();
-        ctx.fillStyle = '#B47A12';
-        recordRoundRect(ctx, x + 28, 26, 5, 26, 2.5);
-        ctx.fill();
-        ctx.textAlign = 'left';
-        ctx.font = `bold 22px ${VIDEO_UI_FONT}`;
-        ctx.fillStyle = '#A16A0B';
-        ctx.fillText('旁白', x + 42, 46);
-        if (b.time) {
-          ctx.textAlign = 'right';
-          ctx.font = `20px ${VIDEO_UI_FONT}`;
-          ctx.fillStyle = '#B08A4A';
-          ctx.fillText(b.time, x + b.cardW - 28, 46);
-        }
-        ctx.textAlign = 'left';
+        ctx.textAlign = 'center';
         ctx.font = `28px ${theme.fontChat}`;
-        ctx.fillStyle = '#6B4E16';
-        b.lines.forEach((line, i) => ctx.fillText(line, x + 30, 94 + i * 42));
+        ctx.fillStyle = '#2A323E';
+        b.lines.forEach((line, i) => ctx.fillText(line, W / 2, 52 + i * 42));
       }
       return;
     }
@@ -3023,7 +3078,7 @@
 
   async function saveRecording(blob, s, styleId) {
     const title = String((isGroup(s) ? s.title : charOf(s) && charOf(s).name) || 'Altalk').slice(0, 30);
-    const suffix = styleId === 'altalk' ? '原创' : 'MomoTalk';
+    const suffix = styleId === 'altalk' ? 'Altalk' : 'Momotalk';
     const filename = `Altalk-${title}-${suffix}`;
     try {
       const res = await fetch(`${RECORD_ENDPOINT}?name=${encodeURIComponent(filename)}`, {
@@ -3822,7 +3877,7 @@
             <i class="vst-bubble me"></i>
             <i class="vst-bubble them short"></i>
           </span>
-          <span class="video-style-copy"><strong>${st.name}${st.id === 'momotalk' ? '（游戏原版）' : ''}</strong><small>${st.desc}</small></span>
+          <span class="video-style-copy"><strong>${st.name}</strong><small>${st.desc}</small></span>
           <span class="video-style-check">${icon('i-check')}</span>
         </button>`).join('');
       const options = info.vis.map((m, i) => `<option value="${i}">${esc(videoMessageLabel(vs, m, i))}</option>`).join('');
@@ -4337,7 +4392,8 @@
                 <span>服务商</span>
                 <select id="aiPreset">
                   <option value="deepseek">DeepSeek</option>
-                  <option value="agnes">Agnes</option>
+                  <option value="agnes-intl">Agnes · 海外源（国际站）</option>
+                  <option value="agnes-cn">Agnes · 国内源（国内站）</option>
                   <option value="openai">OpenAI</option>
                   <option value="custom">自定义</option>
                 </select>
@@ -4351,9 +4407,9 @@
                 <span>上游 API 地址 <em>OpenAI 兼容</em></span>
                 <input id="aiBaseUrl" type="url" value="${esc(state.ai.baseUrl)}" placeholder="https://api.deepseek.com" autocomplete="off" spellcheck="false">
               </label>
-              <div class="ai-hint">填服务商的 Base URL。Agnes 可用 <code>https://apihub.agnes-ai.com/v1</code>，模型如 <code>agnes-2.5-flash</code>；其他 OpenAI 兼容服务同理。</div>
+              <div class="ai-hint">Agnes 分两个来源：<b>海外源（国际站）</b> <code>https://apihub.agnes-ai.com/v1</code>，<b>国内源（国内站）</b> <code>https://api.agnes-ai.cn/v1</code>，模型如 <code>agnes-2.5-flash</code>。两站的账号与 Key 不互通，切换来源时会自动填入该来源此前保存的 Key。</div>
               <label class="rename-field" for="aiKey">
-                <span>API Key <em>可选，建议放在代理里</em></span>
+                <span>API Key <em>可选，按来源分别保存，建议放在代理里</em></span>
                 <input id="aiKey" type="password" value="${esc(state.ai.key)}" placeholder="不填则使用代理端配置的 Key" autocomplete="off" spellcheck="false">
               </label>
               <label class="rename-field" for="aiModel">
@@ -4378,13 +4434,13 @@
           <div class="modal-head">
             <div>
               <div class="modal-title">关于 Altalk</div>
-              <div class="modal-sub">Preview 0.5.0</div>
+              <div class="modal-sub">Preview 0.5.2</div>
             </div>
             <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
           </div>
           <div class="modal-body about-body">
             <p>Altalk 是一个多作品角色聊天与剧情创作工具。先选角色，再写对话，最后导出成可以分享的图或视频。</p>
-            <p>当前版本是 <b>0.5.0 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
+            <p>当前版本是 <b>0.5.2 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
             <ul class="about-list">
               ${GAMES.map((g) => `<li style="--gc:${g.color}"><span class="swatch"></span>${esc(g.name)}<b>${esc(g.source)}</b></li>`).join('')}
             </ul>
@@ -4499,7 +4555,7 @@
         <p><b>M3 · 可动</b>：时间轴播放器、视频 / GIF 导出、BGM 与音效。</p>
         <p><b>M4 · 可扩展</b>：AI 剧本工坊、更多游戏数据包、桌面与移动端打包。</p>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Preview 0.5.0 · 仅本地保存</div>
+      <div class="version-row"><span class="version-dot"></span>Preview 0.5.2 · 仅本地保存</div>
     </div></div>`;
   }
 
@@ -4518,7 +4574,7 @@
       <div class="about-block">
         <p>立绘与角色数据来自公开资料站：Kivo / BlueArcbox（蔚蓝档案）、Enka Network（原神）、StarRailRes（星穹铁道）、Atlas Academy（FGO）、Aceship（明日方舟）、AniList / Kitsu（Vocaloid 与番剧）、SEGA 官方素材（PJSK）、mc-heads / Minotar（MC）。</p>
         <p>角色形象、名称与相关设定版权归各作品及权利方所有。Altalk 是非官方同人工具，仅供学习交流，禁止商业使用。</p>
-        <p>当前是 <b>0.5.0 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
+        <p>当前是 <b>0.5.2 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
       </div>
       <div class="pill-row">
         <span class="pill">Vanilla JS</span>
@@ -4526,7 +4582,7 @@
         <span class="pill">Local-first</span>
         <span class="pill">Blueaka</span>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.5.0 · 2026.12</div>
+      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.5.2 · 2026.12</div>
     </div></div>`;
   }
 
@@ -4662,7 +4718,7 @@
             </div>
             <div class="auth-quote">「老师，今天也一起偷懒吧。」<span>— 星野 · 阿拜多斯</span></div>
           </div>
-          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.5.0</span></div>
+          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.5.2</span></div>
         </aside>
 
         <main class="auth-panel">

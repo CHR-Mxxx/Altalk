@@ -70,11 +70,25 @@ curl http://127.0.0.1:5190/api/health
 | 服务商 | Base URL | 示例模型 |
 | --- | --- | --- |
 | DeepSeek | `https://api.deepseek.com` | `deepseek-chat` |
-| Agnes | `https://apihub.agnes-ai.com/v1` | `agnes-2.5-flash` |
+| Agnes · 海外源（国际站） | `https://apihub.agnes-ai.com/v1` | `agnes-2.5-flash` |
+| Agnes · 国内源（国内站） | `https://api.agnes-ai.cn/v1` | `agnes-2.5-flash` |
 | OpenAI | `https://api.openai.com/v1` | `gpt-4o-mini` |
 | 自定义 | 任意 OpenAI 兼容地址 | 服务商提供的模型 ID |
 
-选服务商只会自动填 Base URL 和模型；保存时仍以输入框里的值为准。Base URL 也可以直接填到 `/chat/completions`。切换服务商后需要在「AI 接口」里填该服务商的 Key，或在 `config.json` 里把 `baseUrl`/`model`/`apiKey` 一起换成该服务商。
+选服务商只会自动填 Base URL 和模型；保存时仍以输入框里的值为准。Base URL 也可以直接填到 `/chat/completions`。
+
+**Agnes 两个来源的账号、Key 不互通**。在「AI 接口」里，每个服务商（来源）各自保存自己的 Key（保存在浏览器 `altalk.ai.v1`），切换到某个来源时自动填回该来源的 Key，不会把国际站的 Key 发给国内站或反过来。
+
+在 `server/config.json` 里，可以用 `keys` 按 Base URL 分别配置 Key（也支持环境变量 `AGNES_INTL_API_KEY` / `AGNES_CN_API_KEY`）：
+
+```json
+"keys": {
+  "https://apihub.agnes-ai.com/v1": "国际站 Key",
+  "https://api.agnes-ai.cn/v1": "国内站 Key"
+}
+```
+
+代理按请求里的 `baseUrl` 查找对应 Key，找不到时回退到默认 `apiKey`。
 
 > Agnes 的接口路径和模型名以 [官方文档](https://www.agnes-ai.cn/zh-Hans/docs/overview) 为准；不同账号可能开放不同模型，模型 ID 可以在下拉框里手动改。
 
@@ -161,7 +175,8 @@ curl http://127.0.0.1:5190/api/health
 - Mock 上游：typing 三点 → 角色回复气泡，头像/名字正确，消息持久化。
 - 自定义上游：请求体带 `baseUrl: http://127.0.0.1:5191/v1` 时，代理转发到 Mock 并返回 200；`ftp://` 地址返回 400；Agnes 地址无 Key 返回 503。
 - 前端 Key：Mock 收到 `Authorization: Bearer sk-agnes-test`，说明切换服务商后浏览器填的 Key 会正确转交。
-- 服务商 UI：选 Agnes 后自动填 `https://apihub.agnes-ai.com/v1` / `agnes-2.5-flash`，保存到 `altalk.ai.v1`，无 JS 异常。
+- 服务商 UI：两个 Agnes 来源分别自动填 `https://apihub.agnes-ai.com/v1` / `https://api.agnes-ai.cn/v1` 与 `agnes-2.5-flash`，按来源分别保存 Key 到 `altalk.ai.v1`，切换来源时自动填回；无 JS 异常。
+- 分来源 Key：Mock 上游分别收到给国际站/国内站配置的 Key；在 `config.json` 的 `keys` 映射与环境变量两条路径都验证通过。
 - 群聊：发送消息的 network 面板没有 `/api/chat` 请求，也没有自动回复。
 - 移动端 390×844：AI 空状态、输入框、接口提示均无横向溢出。
 - 真实 DeepSeek / Agnes Key：**没有在本次环境中验证**（环境里没有可用 Key）。填入真实 Key 后，代理和前端无需改代码；Agnes 需要选服务商或填 Base URL。

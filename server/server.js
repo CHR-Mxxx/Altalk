@@ -27,11 +27,22 @@ function readConfig() {
     if (err.code !== 'ENOENT') console.warn('[altalk] config.json:', err.message);
   }
   const baseUrl = String(process.env.DEEPSEEK_BASE_URL || file.baseUrl || DEFAULT_BASE).trim().replace(/\/+$/, '');
+  // 按上游地址分别保存 Key：Agnes 海外源与国内源账号/key 不通用。
+  const keys = {};
+  if (file.keys && typeof file.keys === 'object' && !Array.isArray(file.keys)) {
+    Object.keys(file.keys).forEach((k) => {
+      const key = String(file.keys[k] || '').trim();
+      if (key) keys[String(k).trim().replace(/\/+$/, '')] = key;
+    });
+  }
+  if (process.env.AGNES_INTL_API_KEY) keys['https://apihub.agnes-ai.com/v1'] = process.env.AGNES_INTL_API_KEY.trim();
+  if (process.env.AGNES_CN_API_KEY) keys['https://api.agnes-ai.cn/v1'] = process.env.AGNES_CN_API_KEY.trim();
   return {
     apiKey: String(process.env.DEEPSEEK_API_KEY || file.apiKey || '').trim(),
     baseUrl,
     model: String(process.env.DEEPSEEK_MODEL || file.model || DEFAULT_MODEL).trim(),
-    port: Number(process.env.ALTALK_AI_PORT || file.port || DEFAULT_PORT)
+    port: Number(process.env.ALTALK_AI_PORT || file.port || DEFAULT_PORT),
+    keys
   };
 }
 
@@ -104,7 +115,7 @@ async function handleChat(req, res) {
     return;
   }
   const sameUpstream = !requestedBase || requestedBase.replace(/\/+$/, '') === config.baseUrl.replace(/\/+$/, '');
-  const apiKey = clientKey || (sameUpstream ? config.apiKey : '');
+  const apiKey = clientKey || config.keys[baseUrl] || (sameUpstream ? config.apiKey : '');
   const isLocalUpstream = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(baseUrl);
   if (!apiKey && !isLocalUpstream) {
     send(res, 503, {
@@ -213,9 +224,13 @@ const server = http.createServer(async (req, res) => {
     const config = readConfig();
     send(res, 200, {
       ok: true,
-      configured: Boolean(config.apiKey) || /^https?:\/\/(127\.0\.0\.1|localhost)/i.test(config.baseUrl),
+      configured:
+        Boolean(config.apiKey) ||
+        Object.keys(config.keys).length > 0 ||
+        /^https?:\/\/(127\.0\.0\.1|localhost)/i.test(config.baseUrl),
       model: config.model,
       baseUrl: config.baseUrl,
+      keySources: Object.keys(config.keys),
       recordDir: RECORD_DIR
     });
     return;

@@ -2,5 +2,9 @@
   "apiKey": "",
   "baseUrl": "https://api.deepseek.com",
   "model": "deepseek-chat",
-  "port": 5190
+  "port": 5190,
+  "keys": {
+    "https://apihub.agnes-ai.com/v1": "",
+    "https://api.agnes-ai.cn/v1": ""
+  }
 }
