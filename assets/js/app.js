@@ -730,7 +730,7 @@
       <button class="settings-row" data-action="about">
         <span class="settings-icon">${icon('i-info')}</span>
         <span class="settings-label">关于 Altalk</span>
-        <span class="settings-value">0.5.4</span>
+        <span class="settings-value">0.5.5</span>
         ${icon('i-chevron', 'chev')}
       </button>
       <button class="settings-row danger" data-action="reset">
@@ -3216,10 +3216,18 @@
     rec.cancelled = true;
     state.recording = null;
     if (rec.raf) cancelAnimationFrame(rec.raf);
-    try {
-      if (rec.recorder && rec.recorder.state !== 'inactive') rec.recorder.stop();
-    } catch (e) {
-      /* ignore */
+    if (rec.offline) {
+      try {
+        if (rec.encoder && rec.encoder.state !== 'closed') rec.encoder.close();
+      } catch (e) {
+        /* ignore */
+      }
+    } else {
+      try {
+        if (rec.recorder && rec.recorder.state !== 'inactive') rec.recorder.stop();
+      } catch (e) {
+        /* ignore */
+      }
     }
     if (redraw) {
       const cur = activeSession();
@@ -3232,6 +3240,137 @@
     stopVideoGeneration(redraw, true);
   }
 
+  function setVideoProgress(rec, pct) {
+    const value = Math.max(0, Math.min(100, Math.round(pct)));
+    if (value === rec.lastPct) return;
+    rec.lastPct = value;
+    const txt = document.getElementById('videoProgressText');
+    if (txt) txt.textContent = `${value}%`;
+    const bar = document.getElementById('videoProgressBar');
+    if (bar) bar.style.width = `${value}%`;
+  }
+
+  async function pickOfflineVideoConfig() {
+    if (typeof window.VideoEncoder !== 'function' || typeof window.VideoFrame !== 'function') return null;
+    if (!window.WebMMuxer || !window.WebMMuxer.Muxer || !window.WebMMuxer.ArrayBufferTarget) return null;
+    const candidates = [
+      { codec: 'vp09.00.10.08', mux: 'V_VP9' },
+      { codec: 'vp8', mux: 'V_VP8' }
+    ];
+    for (const c of candidates) {
+      try {
+        if (typeof VideoEncoder.isConfigSupported === 'function') {
+          const res = await VideoEncoder.isConfigSupported({
+            codec: c.codec,
+            width: RECORD_W,
+            height: RECORD_H,
+            bitrate: 4500000,
+            framerate: 30
+          });
+          if (!res || !res.supported) continue;
+        }
+        return c;
+      } catch (e) {
+        /* try next codec */
+      }
+    }
+    return null;
+  }
+
+  /* 离线逐帧编码：不等待真实时间，直接按虚拟时间绘制每一帧并交给 VideoEncoder。
+     返回 'done' | 'cancelled' | 'fallback'（fallback 时回退到 MediaRecorder 实时录制）。 */
+  async function runOfflineVideo(rec) {
+    const fps = 30;
+    const cfg = await pickOfflineVideoConfig();
+    if (rec.cancelled || state.recording !== rec) return 'cancelled';
+    if (!cfg) return 'fallback';
+    const frameCount = Math.max(1, Math.ceil(rec.totalMs / (1000 / fps)));
+    rec.fps = fps;
+    rec.frameCount = frameCount;
+    let target = null;
+    let muxer = null;
+    let encoder = null;
+    let failed = null;
+    try {
+      target = new window.WebMMuxer.ArrayBufferTarget();
+      muxer = new window.WebMMuxer.Muxer({
+        target,
+        video: { codec: cfg.mux, width: RECORD_W, height: RECORD_H, frameRate: fps },
+        firstTimestampBehavior: 'offset'
+      });
+      encoder = new VideoEncoder({
+        output: (chunk, meta) => {
+          try {
+            muxer.addVideoChunk(chunk, meta);
+          } catch (e) {
+            failed = failed || e;
+          }
+        },
+        error: (e) => {
+          failed = failed || e;
+        }
+      });
+      encoder.configure({
+        codec: cfg.codec,
+        width: RECORD_W,
+        height: RECORD_H,
+        bitrate: 4500000,
+        framerate: fps
+      });
+      rec.encoder = encoder;
+      const frameMs = 1000 / fps;
+      for (let i = 0; i < frameCount; i += 1) {
+        if (rec.cancelled || state.recording !== rec) return 'cancelled';
+        if (failed) throw failed;
+        const t = Math.min(rec.totalMs, i * frameMs);
+        videoDrawFrame(rec.ctx, rec.model, t);
+        const frame = new VideoFrame(rec.canvas, {
+          timestamp: Math.round((i * 1000000) / fps),
+          duration: Math.round(1000000 / fps)
+        });
+        try {
+          encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
+        } finally {
+          frame.close();
+        }
+        while (encoder.encodeQueueSize > 6) {
+          if (rec.cancelled || state.recording !== rec) return 'cancelled';
+          if (failed) throw failed;
+          await new Promise((r) => setTimeout(r, 0));
+        }
+        rec.framesDone = i + 1;
+        if ((i + 1) % 10 === 0 || i === frameCount - 1) {
+          setVideoProgress(rec, ((i + 1) / frameCount) * 99);
+          await new Promise((r) => setTimeout(r, 0));
+        }
+      }
+      await encoder.flush();
+      if (failed) throw failed;
+      if (rec.cancelled || state.recording !== rec) return 'cancelled';
+      encoder.close();
+      encoder = null;
+      muxer.finalize();
+      const blob = new Blob([target.buffer], { type: 'video/webm' });
+      state.recording = null;
+      const cur = activeSession();
+      if (cur) renderChat(cur, $('#detailPane'));
+      toast('视频生成完成，正在保存…');
+      if (blob.size) saveRecording(blob, rec.session, rec.styleId);
+      return 'done';
+    } catch (err) {
+      if (rec.cancelled || state.recording !== rec) return 'cancelled';
+      console.warn('[Altalk] 离线视频编码失败，改用实时录制：', err);
+      return 'fallback';
+    } finally {
+      try {
+        if (encoder && encoder.state !== 'closed') encoder.close();
+      } catch (e) {
+        /* ignore */
+      }
+      rec.encoder = null;
+    }
+  }
+
   async function startVideoGeneration() {
     const s = state.videoSessionId ? state.sessions.find((x) => x.id === state.videoSessionId) : activeSession();
     if (!s) return;
@@ -3239,7 +3378,14 @@
       toast('已经有一个视频在生成中。');
       return;
     }
-    if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) {
+    const realtimeOk = !!(window.MediaRecorder && HTMLCanvasElement.prototype.captureStream);
+    const offlineOk = !!(
+      typeof window.VideoEncoder === 'function' &&
+      typeof window.VideoFrame === 'function' &&
+      window.WebMMuxer &&
+      window.WebMMuxer.Muxer
+    );
+    if (!realtimeOk && !offlineOk) {
       toast('当前浏览器不支持生成视频。');
       return;
     }
@@ -3267,6 +3413,39 @@
     canvas.height = RECORD_H;
     const ctx = canvas.getContext('2d');
     const model = videoBuildModel(ctx, s, selection.picked, styleId, interval);
+
+    const startedToast = `开始生成视频：${videoStyleInfo(styleId).name} · ${selection.picked.length} 条 · 约 ${(model.totalMs / 1000).toFixed(1)} 秒`;
+    if (offlineOk) {
+      const rec = {
+        session: s,
+        sessionId: s.id,
+        styleId,
+        interval,
+        totalMs: model.totalMs,
+        startAt: performance.now(),
+        canvas,
+        ctx,
+        model,
+        offline: true,
+        encoder: null,
+        frameCount: 0,
+        framesDone: 0,
+        raf: 0,
+        cancelled: false,
+        lastPct: -1
+      };
+      state.recording = rec;
+      renderChat(s, $('#detailPane'));
+      toast(startedToast);
+      const result = await runOfflineVideo(rec);
+      if (result !== 'fallback') return;
+      if (state.recording === rec) state.recording = null;
+      renderChat(s, $('#detailPane'));
+    }
+    if (!realtimeOk) {
+      toast('当前浏览器不支持生成视频。');
+      return;
+    }
 
     const mime = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'].find((x) =>
       window.MediaRecorder.isTypeSupported(x)
@@ -3314,7 +3493,7 @@
     state.recording = rec;
     recorder.start(1000);
     renderChat(s, $('#detailPane'));
-    toast(`开始生成视频：${videoStyleInfo(styleId).name} · ${selection.picked.length} 条 · 约 ${(model.totalMs / 1000).toFixed(1)} 秒`);
+    toast(startedToast);
     const loop = (now) => {
       if (state.recording !== rec) return;
       const elapsed = Math.min(rec.totalMs, now - rec.startAt);
@@ -4441,13 +4620,13 @@
           <div class="modal-head">
             <div>
               <div class="modal-title">关于 Altalk</div>
-              <div class="modal-sub">Preview 0.5.4</div>
+              <div class="modal-sub">Preview 0.5.5</div>
             </div>
             <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
           </div>
           <div class="modal-body about-body">
             <p>Altalk 是一个多作品角色聊天与剧情创作工具。先选角色，再写对话，最后导出成可以分享的图或视频。</p>
-            <p>当前版本是 <b>0.5.4 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
+            <p>当前版本是 <b>0.5.5 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
             <ul class="about-list">
               ${GAMES.map((g) => `<li style="--gc:${g.color}"><span class="swatch"></span>${esc(g.name)}<b>${esc(g.source)}</b></li>`).join('')}
             </ul>
@@ -4562,7 +4741,7 @@
         <p><b>M3 · 可动</b>：时间轴播放器、视频 / GIF 导出、BGM 与音效。</p>
         <p><b>M4 · 可扩展</b>：AI 剧本工坊、更多游戏数据包、桌面与移动端打包。</p>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Preview 0.5.4 · 仅本地保存</div>
+      <div class="version-row"><span class="version-dot"></span>Preview 0.5.5 · 仅本地保存</div>
     </div></div>`;
   }
 
@@ -4581,7 +4760,7 @@
       <div class="about-block">
         <p>立绘与角色数据来自公开资料站：Kivo / BlueArcbox（蔚蓝档案）、Enka Network（原神）、StarRailRes（星穹铁道）、Atlas Academy（FGO）、Aceship（明日方舟）、AniList / Kitsu（Vocaloid 与番剧）、SEGA 官方素材（PJSK）、mc-heads / Minotar（MC）。</p>
         <p>角色形象、名称与相关设定版权归各作品及权利方所有。Altalk 是非官方同人工具，仅供学习交流，禁止商业使用。</p>
-        <p>当前是 <b>0.5.4 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
+        <p>当前是 <b>0.5.5 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
       </div>
       <div class="pill-row">
         <span class="pill">Vanilla JS</span>
@@ -4589,7 +4768,7 @@
         <span class="pill">Local-first</span>
         <span class="pill">Blueaka</span>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.5.4 · 2026.12</div>
+      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.5.5 · 2026.12</div>
     </div></div>`;
   }
 
@@ -4725,7 +4904,7 @@
             </div>
             <div class="auth-quote">「老师，今天也一起偷懒吧。」<span>— 星野 · 阿拜多斯</span></div>
           </div>
-          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.5.4</span></div>
+          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.5.5</span></div>
         </aside>
 
         <main class="auth-panel">
