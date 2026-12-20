@@ -1437,16 +1437,16 @@ img {
 .msg-system .narration-card {
   position: relative;
   width: fit-content;
-  max-width: min(560px, 92%);
+  max-width: min(600px, 92%);
   padding: 9px 14px 10px;
   border: 1px solid transparent;
   border-radius: 10px;
-  background: #e1e7ec;
+  background: #fff8ea;
   box-shadow: none;
   backdrop-filter: none;
 }
 .msg-system .narration-head {
-  display: none;
+  display: flex;
   align-items: center;
   gap: 5px;
   color: #a97b18;
@@ -1486,6 +1486,51 @@ img {
 .msg-system .msg-actions:focus-within {
   opacity: 1;
   transform: translateY(0);
+}
+
+/* Momotalk 的旁白（手动发送）：暖色叙述卡，左侧金色条 */
+.msg-system.is-narration .narration-card {
+  width: fit-content;
+  max-width: min(600px, 92%);
+  padding: 9px 16px 10px;
+  border: 1px solid #ead5af;
+  border-left: 4px solid #d9a441;
+  border-radius: 12px;
+  background: #fff8ea;
+  text-align: left;
+}
+.msg-system.is-narration .narration-head {
+  justify-content: flex-start;
+  color: #a97b18;
+}
+.msg-system.is-narration .narration-text {
+  margin-top: 3px;
+  color: #5a4526;
+  font-family: 'Blueaka', var(--ui-font);
+  text-align: left;
+}
+
+/* Momotalk 的系统消息（群事件、角色变动等）：居中浅灰提示 */
+.msg-system.is-notice .narration-card {
+  width: fit-content;
+  max-width: min(560px, 92%);
+  padding: 9px 14px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: #e1e7ec;
+  text-align: center;
+}
+.msg-system.is-notice .narration-head {
+  justify-content: center;
+  color: #7b8794;
+}
+.msg-system.is-notice .narration-text {
+  margin-top: 2px;
+  color: #2a323e;
+  font-family: var(--ui-font);
+  font-size: 13px;
+  line-height: 1.55;
+  text-align: center;
 }
 
 /* empty chat */
@@ -5588,7 +5633,7 @@ body[data-ui='altalk'] .day span {
   border-color: #eadfce;
   color: #8b7a68;
 }
-body[data-ui='altalk'] .msg-system .narration-card {
+body[data-ui='altalk'] .msg-system.is-narration .narration-card {
   width: min(600px, 92%);
   padding: 10px 16px 11px;
   border: 1px solid #e7d7bd;
@@ -5597,16 +5642,39 @@ body[data-ui='altalk'] .msg-system .narration-card {
   background: linear-gradient(180deg, #fffdf8, #fff4e0);
   box-shadow: 0 6px 18px rgba(120, 80, 30, 0.1);
 }
-body[data-ui='altalk'] .msg-system .narration-head {
-  display: flex;
+body[data-ui='altalk'] .msg-system.is-narration .narration-head {
+  justify-content: flex-start;
   color: #a86a12;
 }
-body[data-ui='altalk'] .msg-system .narration-text {
+body[data-ui='altalk'] .msg-system.is-narration .narration-text {
   margin-top: 3px;
   color: #5a4526;
   font-family: var(--ui-font);
   font-size: 13px;
   line-height: 1.6;
+  text-align: left;
+}
+body[data-ui='altalk'] .msg-system.is-notice .narration-card {
+  width: fit-content;
+  max-width: min(560px, 92%);
+  padding: 8px 16px 9px;
+  border: 1px solid #dde3e8;
+  border-left: 3px solid #a9b4bf;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fbfcfd, #f0f3f6);
+  box-shadow: 0 4px 12px rgba(70, 85, 100, 0.06);
+  text-align: left;
+}
+body[data-ui='altalk'] .msg-system.is-notice .narration-head {
+  justify-content: flex-start;
+  color: #6f7e8d;
+}
+body[data-ui='altalk'] .msg-system.is-notice .narration-text {
+  margin-top: 2px;
+  color: #4c5a69;
+  font-family: var(--ui-font);
+  font-size: 12.5px;
+  line-height: 1.55;
   text-align: left;
 }
 body[data-ui='altalk'] .composer-wrap {

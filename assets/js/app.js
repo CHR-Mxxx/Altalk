@@ -376,6 +376,16 @@
   const groupCanManage = (s) => !!s && isGroup(s);
   // 群主 / 管理员变更提示：可整体隐藏，消息本身仍保留在会话里。
   const ROLE_NOTICE_RE = /设为管理员|取消了 .{1,12} 的管理员|名义群主|群主收回/;
+  // kind === 'system' 下分两类：手动发送的「旁白」与群事件 / 角色变动等「系统消息」。
+  // 旧存档没有标记，用文字特征把历史群事件归为系统消息，其余保留为旁白。
+  const SYSTEM_NOTICE_RE = /创建了群聊|邀请 .{1,80}加入了群聊|将群名从|设为了?管理员|取消了 .{1,12} 的管理员|设为名义群主|把群主收回给自己|拉进了群|踢出了群|AI 回复失败/;
+  const isSystemNotice = (m) => {
+    if (!m || m.kind !== 'system') return false;
+    if (m.narration === true) return false;
+    if (m.notice === true || m.roleNotice === true) return true;
+    return SYSTEM_NOTICE_RE.test(m.text || '');
+  };
+  const isNarration = (m) => !!m && m.kind === 'system' && !isSystemNotice(m);
   const isRoleNotice = (m) => !!m && m.kind === 'system' && (m.roleNotice === true || ROLE_NOTICE_RE.test(m.text || ''));
   const roleNoticesHidden = (s) => !!(s && s.hideRoleNotices);
   const visibleMessagesOf = (s) => {
@@ -730,7 +740,7 @@
       <button class="settings-row" data-action="about">
         <span class="settings-icon">${icon('i-info')}</span>
         <span class="settings-label">关于 Altalk</span>
-        <span class="settings-value">0.5.5</span>
+        <span class="settings-value">0.5.6</span>
         ${icon('i-chevron', 'chev')}
       </button>
       <button class="settings-row danger" data-action="reset">
@@ -797,7 +807,7 @@
     if (sp === 'char') return avatarHTML(c, 'av-36');
     if (sp === 'story') return `<span class="speaker-ico">${icon('i-book')}</span>`;
     if (sp === 'choice') return `<span class="speaker-ico">${icon('i-check')}</span>`;
-    if (sp === 'system') return `<span class="speaker-ico">${icon('i-bell')}</span>`;
+    if (sp === 'system') return `<span class="speaker-ico">${icon('i-quote')}</span>`;
     return `<span class="avatar av-36" style="--gc-soft:#FFE7EF;--gc-header:#A06A86"><span class="initial">${esc(profileInitial())}</span></span>`;
   }
 
@@ -805,7 +815,7 @@
     if (!isGroup(s)) return `和 ${c.name} 说点什么…`;
     if (sp === 'story') return '输入羁绊剧情标题';
     if (sp === 'choice') return '输入回复选项，用 / 分隔';
-    if (sp === 'system') return '输入系统消息';
+    if (sp === 'system') return '输入旁白内容（不显示发送者）';
     const picked = typeof sp === 'string' && sp.indexOf('char:') === 0 ? CHAR_MAP[sp.slice(5)] : null;
     if (picked) return `以 ${picked.name} 发送…`;
     return `以 ${state.profileName} 发送…`;
@@ -833,7 +843,7 @@
       `<button class="speaker-chip is-special is-manage" data-action="${act}" title="${title}">
         <span class="mini-ico">${icon(ico)}</span><span class="chip-label">${label}</span>
       </button>`;
-    return `${me}${members}<span class="speaker-sep"></span>${special('story', 'i-book', '羁绊', '羁绊剧情')}${special('choice', 'i-check', '回复', '回复选项')}${special('system', 'i-bell', '系统', '系统消息')}<span class="speaker-sep"></span>${manage('group-member-add', 'i-user-plus', '加人', '成员加入：选择谁把谁拉进群')}${manage('group-member-kick', 'i-user-minus', '踢人', '成员删除：选择谁把谁踢出群')}`;
+    return `${me}${members}<span class="speaker-sep"></span>${special('story', 'i-book', '羁绊', '羁绊剧情')}${special('choice', 'i-check', '回复', '回复选项')}${special('system', 'i-quote', '旁白', '旁白：发送不显示头像和名字的叙述')}<span class="speaker-sep"></span>${manage('group-member-add', 'i-user-plus', '加人', '成员加入：选择谁把谁拉进群')}${manage('group-member-kick', 'i-user-minus', '踢人', '成员删除：选择谁把谁踢出群')}`;
   }
 
   function renderChat(s, detail) {
@@ -978,9 +988,10 @@
     for (const m of visibleMessages) {
       if (roleNoticesHidden(s) && isRoleNotice(m)) continue;
       if (m.kind === 'system') {
-        html += `<div class="msg-system" data-msg-id="${esc(m.id)}">
+        const notice = isSystemNotice(m);
+        html += `<div class="msg-system ${notice ? 'is-notice' : 'is-narration'}" data-msg-id="${esc(m.id)}">
           <div class="narration-card">
-            <div class="narration-head">${icon('i-bell')}<b>旁白</b>${m.time ? `<em class="sys-time">${esc(m.time)}</em>` : ''}</div>
+            <div class="narration-head">${icon(notice ? 'i-info' : 'i-quote')}<b>${notice ? '系统消息' : '旁白'}</b>${m.time ? `<em class="sys-time">${esc(m.time)}</em>` : ''}</div>
             <div class="narration-text">${esc(m.text)}</div>
             ${messageActionsHTML(m)}
           </div>
@@ -1018,11 +1029,12 @@
   }
 
   function messageActionsHTML(m) {
-    const isNarration = m.kind === 'system';
-    const editable = m.kind !== 'sticker' && m.kind !== 'image' && !isNarration;
+    const narrationMsg = isNarration(m);
+    const noticeMsg = isSystemNotice(m);
+    const editable = m.kind !== 'sticker' && m.kind !== 'image' && m.kind !== 'system';
     return `<div class="msg-actions">
       ${editable ? `<button class="msg-edit" data-action="edit-msg" data-id="${esc(m.id)}" title="修改这段文字" aria-label="修改文字">${icon('i-edit')}</button>` : ''}
-      <button class="msg-delete" data-action="delete-msg" data-id="${esc(m.id)}" title="${isNarration ? '删除这条旁白' : '删除这条消息'}" aria-label="${isNarration ? '删除旁白' : '删除消息'}">${icon('i-trash')}</button>
+      <button class="msg-delete" data-action="delete-msg" data-id="${esc(m.id)}" title="${narrationMsg ? '删除这条旁白' : noticeMsg ? '删除这条系统消息' : '删除这条消息'}" aria-label="${narrationMsg ? '删除旁白' : noticeMsg ? '删除系统消息' : '删除消息'}">${icon('i-trash')}</button>
     </div>`;
   }
 
@@ -1183,7 +1195,7 @@
         : ['好呀，一起去吧', '下次一定', '让我再想想吧'];
       msg = { ...base, from: 'me', kind: 'choice', options: options.length ? options : ['好呀，一起去吧'] };
     } else if (group && sp === 'system') {
-      msg = { ...base, from: 'system', kind: 'system', text: t || '已读' };
+      msg = { ...base, from: 'system', kind: 'system', narration: true, text: t || '已读' };
     } else {
       msg = { ...base, from: 'me', kind: 'text', text: t };
     }
@@ -1591,6 +1603,7 @@
         id: 'm' + uid(),
         from: 'system',
         kind: 'system',
+        notice: true,
         text: 'AI 回复失败：' + message + '（可在「我 → AI 接口」里检查配置）',
         time: nowTime()
       });
@@ -1821,7 +1834,7 @@
       time: '刚刚',
       preview: '群聊已创建',
       messages: [
-        { id: 'm' + uid(), from: 'system', kind: 'system', text: `${meLabel()} 创建了群聊「${title}」`, time: nowTime() }
+        { id: 'm' + uid(), from: 'system', kind: 'system', notice: true, text: `${meLabel()} 创建了群聊「${title}」`, time: nowTime() }
       ]
     };
     state.sessions.unshift(session);
@@ -1874,7 +1887,7 @@
     if (value !== s.title) {
       const old = s.title;
       s.title = value;
-      s.messages.push({ id: 'm' + uid(), from: 'system', kind: 'system', text: `${meLabel()} 将群名从「${old}」改为「${value}」`, time: nowTime() });
+      s.messages.push({ id: 'm' + uid(), from: 'system', kind: 'system', notice: true, text: `${meLabel()} 将群名从「${old}」改为「${value}」`, time: nowTime() });
       s.time = '刚刚';
       s.preview = previewText(s);
     }
@@ -1930,6 +1943,7 @@
       id: 'm' + uid(),
       from: 'system',
       kind: 'system',
+      notice: true,
       text: `${meLabel()} 将 ${c.name} 踢出了群`,
       time: nowTime()
     });
@@ -2095,6 +2109,7 @@
       id: 'm' + uid(),
       from: 'system',
       kind: 'system',
+      notice: true,
       text: `${groupActorName(s)} 将 ${names} 拉进了群`,
       time: nowTime()
     });
@@ -2267,6 +2282,7 @@
       id: 'm' + uid(),
       from: 'system',
       kind: 'system',
+      notice: true,
       text: `${actorName} 将 ${names} 拉进了群`,
       time: nowTime()
     });
@@ -2376,6 +2392,7 @@
       id: 'm' + uid(),
       from: 'system',
       kind: 'system',
+      notice: true,
       text: `${actorName} 将 ${c.name} 踢出了群`,
       time: nowTime()
     });
@@ -2601,7 +2618,7 @@
     const first = !prev || prev.from !== m.from || kind === 'choice' || kind === 'story' || prev.kind === 'choice' || prev.kind === 'story';
     const showName = first && !fromMe && !!sender;
     const nameH = showName ? 34 : 0;
-    const base = { m, kind, fromMe, sender, first, showName, nameH };
+    const base = { m, kind, fromMe, sender, first, showName, nameH, notice: isSystemNotice(m) };
 
     if (kind === 'system') {
       ctx.font = `28px ${theme.fontChat}`;
@@ -2613,8 +2630,8 @@
         return { ...base, h, cardW, lines, time: m.time || '' };
       }
       const cardW = Math.min(880, Math.max(240, textW + 72));
-      const h = 24 + lines.length * 42 + 24;
-      return { ...base, h, cardW, lines };
+      const h = 24 + 30 + lines.length * 42 + 24;
+      return { ...base, h, cardW, lines, time: m.time || '' };
     }
     if (kind === 'story') {
       ctx.font = `bold 31px ${theme.fontChat}`;
@@ -2848,44 +2865,80 @@
 
     if (b.kind === 'system') {
       const x = (W - b.cardW) / 2;
+      const isNotice = !!b.notice;
       if (theme.id === 'altalk') {
         ctx.save();
-        ctx.shadowColor = 'rgba(120,85,35,.16)';
+        ctx.shadowColor = isNotice ? 'rgba(60,80,100,.12)' : 'rgba(120,85,35,.16)';
         ctx.shadowBlur = 24;
         ctx.shadowOffsetY = 8;
-        ctx.fillStyle = '#FFFDF7';
+        ctx.fillStyle = isNotice ? '#F7F9FB' : '#FFFDF7';
         recordRoundRect(ctx, x, 0, b.cardW, b.h, 26);
         ctx.fill();
         ctx.restore();
-        ctx.strokeStyle = '#E7D7BD';
+        ctx.strokeStyle = isNotice ? '#DCE3EA' : '#E7D7BD';
         ctx.lineWidth = 2;
         recordRoundRect(ctx, x, 0, b.cardW, b.h, 26);
         ctx.stroke();
-        ctx.fillStyle = g.color;
+        ctx.fillStyle = isNotice ? '#9AA7B4' : g.color;
         recordRoundRect(ctx, x + 30, 28, 6, 26, 3);
         ctx.fill();
         ctx.font = `bold 22px ${VIDEO_UI_FONT}`;
         ctx.textAlign = 'left';
-        ctx.fillStyle = theme.accentDeep;
-        ctx.fillText('旁白', x + 46, 48);
+        ctx.fillStyle = isNotice ? '#6F7E8D' : theme.accentDeep;
+        ctx.fillText(isNotice ? '系统消息' : '旁白', x + 46, 48);
         if (b.time) {
           ctx.textAlign = 'right';
           ctx.font = `20px ${VIDEO_UI_FONT}`;
-          ctx.fillStyle = '#B08A5A';
+          ctx.fillStyle = isNotice ? '#93A0AD' : '#B08A5A';
           ctx.fillText(b.time, x + b.cardW - 30, 48);
         }
         ctx.textAlign = 'left';
         ctx.font = `28px ${theme.fontChat}`;
-        ctx.fillStyle = '#4A3A26';
+        ctx.fillStyle = isNotice ? '#4B5866' : '#4A3A26';
         b.lines.forEach((line, i) => ctx.fillText(line, x + 32, 96 + i * 42));
-      } else {
+      } else if (isNotice) {
         ctx.fillStyle = '#E1E7EC';
         recordRoundRect(ctx, x, 0, b.cardW, b.h, 20);
         ctx.fill();
+        ctx.textAlign = 'left';
+        ctx.font = `bold 20px ${VIDEO_UI_FONT}`;
+        ctx.fillStyle = '#7A8794';
+        ctx.fillText('系统消息', x + 28, 44);
+        if (b.time) {
+          ctx.textAlign = 'right';
+          ctx.font = `18px ${VIDEO_UI_FONT}`;
+          ctx.fillStyle = '#8E9AA7';
+          ctx.fillText(b.time, x + b.cardW - 26, 44);
+        }
         ctx.textAlign = 'center';
         ctx.font = `28px ${theme.fontChat}`;
         ctx.fillStyle = '#2A323E';
-        b.lines.forEach((line, i) => ctx.fillText(line, W / 2, 52 + i * 42));
+        b.lines.forEach((line, i) => ctx.fillText(line, W / 2, 86 + i * 42));
+      } else {
+        ctx.fillStyle = '#FFF8EA';
+        recordRoundRect(ctx, x, 0, b.cardW, b.h, 20);
+        ctx.fill();
+        ctx.strokeStyle = '#EAD5AF';
+        ctx.lineWidth = 2;
+        recordRoundRect(ctx, x, 0, b.cardW, b.h, 20);
+        ctx.stroke();
+        ctx.fillStyle = '#D9A441';
+        recordRoundRect(ctx, x + 24, 26, 5, 24, 2.5);
+        ctx.fill();
+        ctx.textAlign = 'left';
+        ctx.font = `bold 20px ${VIDEO_UI_FONT}`;
+        ctx.fillStyle = '#A97B18';
+        ctx.fillText('旁白', x + 40, 44);
+        if (b.time) {
+          ctx.textAlign = 'right';
+          ctx.font = `18px ${VIDEO_UI_FONT}`;
+          ctx.fillStyle = '#B08A5A';
+          ctx.fillText(b.time, x + b.cardW - 26, 44);
+        }
+        ctx.textAlign = 'left';
+        ctx.font = `28px ${theme.fontChat}`;
+        ctx.fillStyle = '#4A3A26';
+        b.lines.forEach((line, i) => ctx.fillText(line, x + 32, 86 + i * 42));
       }
       return;
     }
@@ -3126,7 +3179,7 @@
   function videoMessageLabel(s, m, idx) {
     const sender = senderOf(m, s);
     let body = '';
-    if (m.kind === 'system') body = `旁白 · ${m.text || ''}`;
+    if (m.kind === 'system') body = `${isSystemNotice(m) ? '系统消息' : '旁白'} · ${m.text || ''}`;
     else if (m.kind === 'story') body = `羁绊剧情 · ${m.title || ''}`;
     else if (m.kind === 'choice') body = `回复选项 · ${(Array.isArray(m.options) ? m.options : []).join(' / ')}`;
     else if (m.kind === 'sticker') body = `贴图 · ${m.text || ''}`;
@@ -4343,7 +4396,7 @@
             <div class="modal-head">
               <div>
                 <div class="modal-title">成员加入</div>
-                <div class="modal-sub">选择谁把谁拉进「${esc(info.title)}」；确认后成员会真正加入，并生成一条带时间的旁白</div>
+                <div class="modal-sub">选择谁把谁拉进「${esc(info.title)}」；确认后成员会真正加入，并生成一条带时间的系统消息</div>
               </div>
               <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
             </div>
@@ -4392,7 +4445,7 @@
             <div class="modal-head">
               <div>
                 <div class="modal-title">成员删除</div>
-                <div class="modal-sub">选择谁把谁踢出「${esc(info.title)}」；确认后成员会被移出群聊，并生成一条带时间的旁白</div>
+                <div class="modal-sub">选择谁把谁踢出「${esc(info.title)}」；确认后成员会被移出群聊，并生成一条带时间的系统消息</div>
               </div>
               <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
             </div>
@@ -4429,19 +4482,21 @@
       const isStory = message.kind === 'story';
       const isChoice = message.kind === 'choice';
       const isSystem = message.kind === 'system';
+      const isNarrationMsg = isNarration(message);
+      const isNoticeMsg = isSystemNotice(message);
       root.innerHTML = `
         <div class="overlay" data-action="overlay-close">
           <div class="modal small danger-modal" role="dialog" aria-modal="true" aria-label="删除消息确认">
             <div class="danger-head">
               <div class="danger-icon">${icon('i-trash')}</div>
               <div>
-                <div class="modal-title">${isStory ? '删除这段羁绊剧情？' : isChoice ? '删除这条回复选项？' : isSystem ? '删除这条旁白？' : '删除这条消息？'}</div>
+                <div class="modal-title">${isStory ? '删除这段羁绊剧情？' : isChoice ? '删除这条回复选项？' : isNarrationMsg ? '删除这条旁白？' : isNoticeMsg ? '删除这条系统消息？' : '删除这条消息？'}</div>
                 <div class="modal-sub">删除后无法恢复，也不会影响其他消息。</div>
               </div>
               <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
             </div>
             <div class="danger-preview">${esc(messageDeleteSummary(message))}</div>
-            <div class="danger-hint">${isStory ? '羁绊卡片会从对话里移除，角色本身不会删除。' : isChoice ? '这条回复选项会从对话里移除，已经选过的回复不受影响。' : isSystem ? '旁白只是对话里的文字，删除它不会删除角色、成员或群聊设置。' : '这条消息会从对话里移除，角色和聊天记录仍然保留。'}</div>
+            <div class="danger-hint">${isStory ? '羁绊卡片会从对话里移除，角色本身不会删除。' : isChoice ? '这条回复选项会从对话里移除，已经选过的回复不受影响。' : isNarrationMsg ? '旁白只是对话里的文字，删除它不会删除角色、成员或群聊设置。' : isNoticeMsg ? '系统消息只是对话里的记录，删除它不会撤销成员变动或群聊设置。' : '这条消息会从对话里移除，角色和聊天记录仍然保留。'}</div>
             <div class="rename-actions danger-actions">
               <button type="button" class="rename-cancel" data-action="close-modal">取消</button>
               <button type="button" class="danger-confirm" data-action="confirm-delete-msg">删除</button>
@@ -4620,13 +4675,13 @@
           <div class="modal-head">
             <div>
               <div class="modal-title">关于 Altalk</div>
-              <div class="modal-sub">Preview 0.5.5</div>
+              <div class="modal-sub">Preview 0.5.6</div>
             </div>
             <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
           </div>
           <div class="modal-body about-body">
             <p>Altalk 是一个多作品角色聊天与剧情创作工具。先选角色，再写对话，最后导出成可以分享的图或视频。</p>
-            <p>当前版本是 <b>0.5.5 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
+            <p>当前版本是 <b>0.5.6 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
             <ul class="about-list">
               ${GAMES.map((g) => `<li style="--gc:${g.color}"><span class="swatch"></span>${esc(g.name)}<b>${esc(g.source)}</b></li>`).join('')}
             </ul>
@@ -4741,7 +4796,7 @@
         <p><b>M3 · 可动</b>：时间轴播放器、视频 / GIF 导出、BGM 与音效。</p>
         <p><b>M4 · 可扩展</b>：AI 剧本工坊、更多游戏数据包、桌面与移动端打包。</p>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Preview 0.5.5 · 仅本地保存</div>
+      <div class="version-row"><span class="version-dot"></span>Preview 0.5.6 · 仅本地保存</div>
     </div></div>`;
   }
 
@@ -4760,7 +4815,7 @@
       <div class="about-block">
         <p>立绘与角色数据来自公开资料站：Kivo / BlueArcbox（蔚蓝档案）、Enka Network（原神）、StarRailRes（星穹铁道）、Atlas Academy（FGO）、Aceship（明日方舟）、AniList / Kitsu（Vocaloid 与番剧）、SEGA 官方素材（PJSK）、mc-heads / Minotar（MC）。</p>
         <p>角色形象、名称与相关设定版权归各作品及权利方所有。Altalk 是非官方同人工具，仅供学习交流，禁止商业使用。</p>
-        <p>当前是 <b>0.5.5 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
+        <p>当前是 <b>0.5.6 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
       </div>
       <div class="pill-row">
         <span class="pill">Vanilla JS</span>
@@ -4768,7 +4823,7 @@
         <span class="pill">Local-first</span>
         <span class="pill">Blueaka</span>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.5.5 · 2026.12</div>
+      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.5.6 · 2026.12</div>
     </div></div>`;
   }
 
@@ -4904,7 +4959,7 @@
             </div>
             <div class="auth-quote">「老师，今天也一起偷懒吧。」<span>— 星野 · 阿拜多斯</span></div>
           </div>
-          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.5.5</span></div>
+          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.5.6</span></div>
         </aside>
 
         <main class="auth-panel">
