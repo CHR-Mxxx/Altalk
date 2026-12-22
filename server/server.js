@@ -12,7 +12,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const CONFIG_PATH = path.join(__dirname, 'config.json');
+const CONFIG_PATH = process.env.ALTALK_CONFIG_PATH || path.join(__dirname, 'config.json');
 const DEFAULT_BASE = 'https://api.deepseek.com';
 const DEFAULT_MODEL = 'deepseek-chat';
 const DEFAULT_PORT = 5190;
@@ -213,43 +213,64 @@ async function handleRecord(req, res) {
   }
 }
 
-const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, 'http://127.0.0.1');
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204, CORS);
-    res.end();
-    return;
-  }
-  if (req.method === 'GET' && url.pathname === '/api/health') {
-    const config = readConfig();
-    send(res, 200, {
-      ok: true,
-      configured:
-        Boolean(config.apiKey) ||
-        Object.keys(config.keys).length > 0 ||
-        /^https?:\/\/(127\.0\.0\.1|localhost)/i.test(config.baseUrl),
-      model: config.model,
-      baseUrl: config.baseUrl,
-      keySources: Object.keys(config.keys),
-      recordDir: RECORD_DIR
-    });
-    return;
-  }
-  if (req.method === 'POST' && url.pathname === '/api/chat') {
-    await handleChat(req, res);
-    return;
-  }
-  if (req.method === 'POST' && url.pathname === '/api/record') {
-    await handleRecord(req, res);
-    return;
-  }
-  send(res, 404, { error: 'Not found' });
-});
+function createServer() {
+  return http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, CORS);
+      res.end();
+      return;
+    }
+    if (req.method === 'GET' && url.pathname === '/api/health') {
+      const config = readConfig();
+      send(res, 200, {
+        ok: true,
+        configured:
+          Boolean(config.apiKey) ||
+          Object.keys(config.keys).length > 0 ||
+          /^https?:\/\/(127\.0\.0\.1|localhost)/i.test(config.baseUrl),
+        model: config.model,
+        baseUrl: config.baseUrl,
+        keySources: Object.keys(config.keys),
+        recordDir: RECORD_DIR
+      });
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/chat') {
+      await handleChat(req, res);
+      return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/record') {
+      await handleRecord(req, res);
+      return;
+    }
+    send(res, 404, { error: 'Not found' });
+  });
+}
 
-server.requestTimeout = 0;
-server.listen(readConfig().port, '127.0.0.1', () => {
-  const config = readConfig();
-  console.log(`[altalk] listening on http://127.0.0.1:${config.port}`);
-  console.log(`[altalk] model=${config.model} base=${config.baseUrl} key=${config.apiKey ? 'configured' : 'missing'}`);
-  console.log(`[altalk] recordings -> ${RECORD_DIR}`);
-});
+function startServer(portOverride) {
+  const server = createServer();
+  server.requestTimeout = 0;
+  const port = Number(portOverride || readConfig().port || DEFAULT_PORT);
+  return new Promise((resolve, reject) => {
+    const onError = (err) => reject(err);
+    server.once('error', onError);
+    server.listen(port, '127.0.0.1', () => {
+      server.removeListener('error', onError);
+      const config = readConfig();
+      console.log(`[altalk] listening on http://127.0.0.1:${port}`);
+      console.log(`[altalk] model=${config.model} base=${config.baseUrl} key=${config.apiKey ? 'configured' : 'missing'}`);
+      console.log(`[altalk] recordings -> ${RECORD_DIR}`);
+      resolve(server);
+    });
+  });
+}
+
+if (require.main === module) {
+  startServer().catch((err) => {
+    console.error('[altalk] failed to start:', err && err.message ? err.message : err);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { startServer, createServer, readConfig };

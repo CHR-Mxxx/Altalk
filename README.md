@@ -1,7 +1,7 @@
 # Altalk · 多游戏角色聊天与剧情创作工具
 
 > 把不同作品里的角色放进同一个聊天壳里。群聊手动写台词，私聊让 DeepSeek / Agnes 等模型用角色口吻回复。   
-> 当前是 **0.5.5 预览版**：CHRS OAuth 登录 + 10 个圈子 / 848 位角色（全部带角色卡）+ 角色卡库与总管理员审核 + 两套聊天 UI 风格（Momotalk / Altalk）即时切换 + 群聊（可增删成员）+ AI 私聊（支持 Agnes 海外源 / 国内源分别配置）+ 对话视频生成（可选头尾与 UI 风格）+ 本地 OpenAI 兼容代理。
+> 当前是 **0.6.0 预览版**：CHRS OAuth 登录 + 10 个圈子 / 848 位角色（全部带角色卡）+ 角色卡库与总管理员审核 + 两套聊天 UI 风格（Momotalk / Altalk）即时切换 + 群聊（可增删成员）+ AI 私聊（支持 Agnes 海外源 / 国内源分别配置）+ 对话视频生成（可选头尾与 UI 风格）+ 本地 OpenAI 兼容代理，并提供 Windows 桌面安装包与免安装版。
 
 ![群聊与左上角导航](docs/screenshots/nav-groups.png)
 
@@ -17,7 +17,33 @@
 
 ![CHRS 登录](docs/screenshots/auth-chrs.png)
 
-## 本地启动
+## 下载桌面版（Windows）
+
+从 [GitHub Releases](https://github.com/CHR-Mxxx/Altalk/releases) 下载：
+
+- `Altalk-Setup-0.6.0.exe`：安装版（可自选安装目录，自动创建桌面和开始菜单快捷方式）。
+- `Altalk-0.6.0-portable.exe`：免安装版，双击即可运行。
+
+桌面版内置 Altalk 静态服务（`127.0.0.1:5180`）和 AI 代理 / 录像保存服务（`127.0.0.1:5190`），不需要再手动执行 `python -m http.server` 或 `node server/server.js`。**CHRS 登录仍然需要本机可访问 CHRS 服务**（默认 `http://127.0.0.1:5173` 前端、`http://127.0.0.1:5050/api` 后端）；如果 CHRS 部署在别处，可以手动创建 `%APPDATA%\Altalk\altalk.config.json` 配置：
+
+```json
+{
+  "chrsFront": "https://你的-chrs-前端地址",
+  "chrsApi": "https://你的-chrs-后端地址/api"
+}
+```
+
+CHRS 后端 OAuth 的允许回调地址需要包含 `http://127.0.0.1:5180/`。桌面版的 AI Key 配置位于 `%APPDATA%\Altalk\config.json`（首次启动会从示例复制一份），也可以在「我 → AI 接口」里填写。
+
+从源码运行 / 打包桌面版：
+
+```powershell
+npm install
+npm start          # 开发运行 Electron
+npm run dist       # 生成 Windows 安装包与免安装版到 dist/
+```
+
+## 本地启动（浏览器预览）
 
 Altalk 本身是静态页面，但完整体验需要 **MySQL + CHRS 后端 + CHRS 前端 + AI 代理 + Altalk 静态服务**。AI 代理只影响私聊；不开它，群聊和手动聊天仍然可用。
 
