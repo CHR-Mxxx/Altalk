@@ -1,7 +1,7 @@
 # Altalk · 多游戏角色聊天与剧情创作工具
 
 > 把不同作品里的角色放进同一个聊天壳里。群聊手动写台词，私聊让 DeepSeek / Agnes 等模型用角色口吻回复。   
-> 当前是 **0.6.0 预览版**：CHRS OAuth 登录 + 10 个圈子 / 848 位角色（全部带角色卡）+ 角色卡库与总管理员审核 + 两套聊天 UI 风格（Momotalk / Altalk）即时切换 + 群聊（可增删成员）+ AI 私聊（支持 Agnes 海外源 / 国内源分别配置）+ 对话视频生成（可选头尾与 UI 风格）+ 本地 OpenAI 兼容代理，并提供 Windows 桌面安装包与免安装版。
+> 当前是 **0.7.0 预览版**：CHRS OAuth 登录 + 10 个圈子 / 848 位角色（全部带角色卡）+ 角色卡库与总管理员审核 + 两套聊天 UI 风格（Momotalk / Altalk）即时切换 + 群聊（可增删成员）+ AI 私聊（支持 Agnes 海外源 / 国内源分别配置）+ 对话视频生成（可选头尾与 UI 风格）+ 本地 Go 编写的 OpenAI 兼容代理，桌面端使用 **MyGo** 框架，并提供 Windows 安装包。
 
 ![群聊与左上角导航](docs/screenshots/nav-groups.png)
 
@@ -21,10 +21,9 @@
 
 从 [GitHub Releases](https://github.com/CHR-Mxxx/Altalk/releases) 下载：
 
-- `Altalk-Setup-0.6.0.exe`：安装版（可自选安装目录，自动创建桌面和开始菜单快捷方式）。
-- `Altalk-0.6.0-portable.exe`：免安装版，双击即可运行。
+- `altalk-setup-0.7.0-amd64.exe`：Windows x64 安装版。
 
-桌面版内置 Altalk 静态服务（`127.0.0.1:5180`）和 AI 代理 / 录像保存服务（`127.0.0.1:5190`），不需要再手动执行 `python -m http.server` 或 `node server/server.js`。**CHRS 登录仍然需要本机可访问 CHRS 服务**（默认 `http://127.0.0.1:5173` 前端、`http://127.0.0.1:5050/api` 后端）；如果 CHRS 部署在别处，可以手动创建 `%APPDATA%\Altalk\altalk.config.json` 配置：
+桌面版已从 Electron 改为 **MyGo**（Go + 系统 WebView2）框架，并内置 Altalk 静态服务（`127.0.0.1:5180`，前端资源嵌入可执行文件）和用 Go 重写的 AI 代理 / 录像保存服务（`127.0.0.1:5190`），不需要再手动执行 `python -m http.server` 或 `go run ./cmd/altalk-server`。**CHRS 登录仍然需要本机可访问 CHRS 服务**（默认 `http://127.0.0.1:5173` 前端、`http://127.0.0.1:5050/api` 后端）；如果 CHRS 部署在别处，可以手动创建 `%APPDATA%\Altalk\altalk.config.json` 配置：
 
 ```json
 {
@@ -33,15 +32,19 @@
 }
 ```
 
-CHRS 后端 OAuth 的允许回调地址需要包含 `http://127.0.0.1:5180/`。桌面版的 AI Key 配置位于 `%APPDATA%\Altalk\config.json`（首次启动会从示例复制一份），也可以在「我 → AI 接口」里填写。
+CHRS 后端 OAuth 的允许回调地址需要包含 `http://127.0.0.1:5180/`。桌面版的 AI Key 配置位于 `%APPDATA%\Altalk\config.json`（首次启动会自动创建），也可以在「我 → AI 接口」里填写。
 
-从源码运行 / 打包桌面版：
+从源码运行 / 打包桌面版（需要 Go 1.27.3+ 与 Windows WebView2 Runtime）：
 
 ```powershell
-npm install
-npm start          # 开发运行 Electron
-npm run dist       # 生成 Windows 安装包与免安装版到 dist/
+go test ./...                 # 后端与静态服务单测
+go run .                      # 直接以桌面窗口运行（开发）
+go tool mygo build            # 生成 Windows 可执行文件与安装包到 dist/windows-amd64/
 ```
+
+`go tool mygo` 已在 `go.mod` 的 tool 依赖中声明，首次运行会自动下载。产物为 `dist/windows-amd64/Altalk.exe` 与 `dist/windows-amd64/altalk-setup-0.7.0-amd64.exe`。
+
+![MyGo 桌面版](docs/screenshots/desktop-mygo.png)
 
 ## 本地启动（浏览器预览）
 
@@ -71,7 +74,7 @@ Vite 配置固定为 `http://127.0.0.1:5173`。
 
 ```powershell
 # 在 Altalk 仓库根目录执行
-node server/server.js
+go run ./cmd/altalk-server
 ```
 
 默认监听 `http://127.0.0.1:5190`。把 DeepSeek / Agnes / OpenAI 兼容接口的 Key 填进 `server/config.json`（从 `server/config.example.json` 复制一份）：默认上游用 `apiKey`，或设置 `DEEPSEEK_API_KEY` 环境变量；**Agnes 海外源（国际站）与国内源（国内站）的账号和 Key 不互通**，在 `config.json` 的 `keys` 里按 Base URL 分别填写：

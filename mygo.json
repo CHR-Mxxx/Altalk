@@ -1,0 +1,16 @@
+{
+  "name": "Altalk",
+  "slug": "altalk",
+  "identifier": "com.chrmxxx.altalk",
+  "version": "0.7.0",
+  "copyright": "Copyright © 2026 CHR-Mxxx",
+  "publisher": "CHR-Mxxx",
+  "icon": "resources/icon.png",
+  "main": ".",
+  "out": "dist",
+  "windows": {
+    "displayName": "Altalk",
+    "installDirName": "Altalk",
+    "icon": "build/icon.ico"
+  }
+}

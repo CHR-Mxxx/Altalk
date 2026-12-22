@@ -8,7 +8,7 @@ Altalk 的 AI 只出现在 **联系人 Tab → 角色私聊** 里。群聊是纯
 浏览器 (Altalk)
   │  POST http://127.0.0.1:5190/api/chat
   ▼
-本地 Node 代理 (server/server.js)
+本地 Go 代理 (server/server.go 或 cmd/altalk-server)
   │  POST https://api.deepseek.com/chat/completions
   ▼
 DeepSeek API
@@ -18,10 +18,10 @@ DeepSeek API
 
 ## 启动
 
-```bash
-cd server
-# 复制 config.example.json 为 config.json，填入 apiKey
-node server.js
+```powershell
+# 在 Altalk 仓库根目录执行
+# 复制 server/config.example.json 为 server/config.json，填入 apiKey
+go run ./cmd/altalk-server
 ```
 
 `config.json`：
