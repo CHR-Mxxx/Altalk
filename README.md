@@ -1,13 +1,13 @@
 # Altalk · 多游戏角色聊天与剧情创作工具
 
 > 把不同作品里的角色放进同一个聊天壳里。群聊手动写台词，私聊让 DeepSeek / Agnes 等模型用角色口吻回复。   
-> 当前是 **0.7.0 预览版**：CHRS OAuth 登录 + 10 个圈子 / 848 位角色（全部带角色卡）+ 角色卡库与总管理员审核 + 两套聊天 UI 风格（Momotalk / Altalk）即时切换 + 群聊（可增删成员）+ AI 私聊（支持 Agnes 海外源 / 国内源分别配置）+ 对话视频生成（可选头尾与 UI 风格）+ 本地 Go 编写的 OpenAI 兼容代理，桌面端使用 **MyGo** 框架，并提供 Windows 安装包。
+> 当前是 **0.7.1 预览版**：CHRS OAuth 登录 + 11 个圈子 / 849 位角色（全部带角色卡）+ 角色卡库与总管理员审核 + 两套聊天 UI 风格（Momotalk / Altalk）即时切换 + 群聊（可增删成员）+ AI 私聊（支持 Agnes 海外源 / 国内源分别配置）+ 对话视频生成（可选头尾与 UI 风格）+ 本地 Go 编写的 OpenAI 兼容代理，桌面端使用 **MyGo** 框架，并提供 Windows 安装包。
 
 ![群聊与左上角导航](docs/screenshots/nav-groups.png)
 
 ![新建群聊](docs/screenshots/group-create.png)
 
-![角色卡库：848 位角色与 10 个圈子](docs/screenshots/cards-library.png)
+![角色卡库：849 位角色与 11 个圈子](docs/screenshots/cards-library.png)
 
 ![MCYT 与模组生物/人](docs/screenshots/roster-mc.png)
 
@@ -21,7 +21,7 @@
 
 从 [GitHub Releases](https://github.com/CHR-Mxxx/Altalk/releases) 下载：
 
-- `altalk-setup-0.7.0-amd64.exe`：Windows x64 安装版。
+- `altalk-setup-0.7.1-amd64.exe`：Windows x64 安装版。
 
 桌面版已从 Electron 改为 **MyGo**（Go + 系统 WebView2）框架，并内置 Altalk 静态服务（`127.0.0.1:5180`，前端资源嵌入可执行文件）和用 Go 重写的 AI 代理 / 录像保存服务（`127.0.0.1:5190`），不需要再手动执行 `python -m http.server` 或 `go run ./cmd/altalk-server`。**CHRS 登录仍然需要本机可访问 CHRS 服务**（默认 `http://127.0.0.1:5173` 前端、`http://127.0.0.1:5050/api` 后端）；如果 CHRS 部署在别处，可以手动创建 `%APPDATA%\Altalk\altalk.config.json` 配置：
 
@@ -42,7 +42,7 @@ go run .                      # 直接以桌面窗口运行（开发）
 go tool mygo build            # 生成 Windows 可执行文件与安装包到 dist/windows-amd64/
 ```
 
-`go tool mygo` 已在 `go.mod` 的 tool 依赖中声明，首次运行会自动下载。产物为 `dist/windows-amd64/Altalk.exe` 与 `dist/windows-amd64/altalk-setup-0.7.0-amd64.exe`。
+`go tool mygo` 已在 `go.mod` 的 tool 依赖中声明，首次运行会自动下载。产物为 `dist/windows-amd64/Altalk.exe` 与 `dist/windows-amd64/altalk-setup-0.7.1-amd64.exe`。
 
 ![MyGo 桌面版](docs/screenshots/desktop-mygo.png)
 
@@ -111,7 +111,7 @@ python -m http.server 5180 --bind 127.0.0.1
 
 ### 角色卡库（管理员编辑 / 总管理员审核）
 
-- 每位角色都有一张**角色卡**：基本信息（别名、身份、所属、首次登场、背景简介）、**角色性格**与多条**保留语句**（话题 / 关键词 / 遇到该话题时的代表台词）。848 位角色全部带卡。
+- 每位角色都有一张**角色卡**：基本信息（别名、身份、所属、首次登场、背景简介）、**角色性格**与多条**保留语句**（话题 / 关键词 / 遇到该话题时的代表台词）。849 位角色全部带卡。
 - 角色卡会进入 AI 私聊的 system prompt：AI 按卡上的身份、性格与保留语句回复；保留语句在对话涉及对应话题时自然说出。
 - 入口：左侧「我 → 角色卡库」、聊天右上角菜单「角色卡库」。
 - 身份与权限（存在 CHRS `users.altalk_role`，由后端校验）：
@@ -188,8 +188,8 @@ python -m http.server 5180 --bind 127.0.0.1
 ### 联系人 / AI 私聊
 
 - 左侧「联系人」Tab：作品分组 → 角色列表，点角色进入右侧 AI 私聊。
-- 角色第一次点开时才创建会话，不会预生成 848 个空对话。
-- **432 位**角色已接入 AI；其余 **416 位**（主要是 BA 冷门角色与部分番剧角色）统一标「敬请期待」，点开只提示、不创建 AI 会话（角色卡仍可查看）。群聊仍可手动选择这些角色发言。
+- 角色第一次点开时才创建会话，不会预生成 849 个空对话。
+- **433 位**角色已接入 AI；其余 **416 位**（主要是 BA 冷门角色与部分番剧角色）统一标「敬请期待」，点开只提示、不创建 AI 会话（角色卡仍可查看）。群聊仍可手动选择这些角色发言。
 - AI 回复保存在本机，群聊永远不会调用 AI。
 - 支持角色口吻 system prompt、流式前的 typing 状态、失败提示和接口配置。
 
@@ -197,7 +197,7 @@ python -m http.server 5180 --bind 127.0.0.1
 
 ### 数据
 
-10 个圈子 / 848 位角色（432 位可 AI，416 位标「敬请期待」）：
+11 个圈子 / 849 位角色（433 位可 AI，416 位标「敬请期待」）：
 
 | 分区 | 可 AI / 总数 | 来源 |
 |---|---:|---|
@@ -212,6 +212,7 @@ python -m http.server 5180 --bind 127.0.0.1
 | Project SEKAI | 20 / 20 | 官方立绘 |
 | 热门番剧 | 33 / 105 | AniList / Kitsu |
 | 东方Project | 179 / 179 | THBWiki 官方角色列表 |
+| 酒鬼女神的酒诡 | 1 / 1 | Steam 商店页 / 官方设定 |
 
 Minecraft 分类共 36 位：24 位 YouTuber + 12 位模组生物/人。Verity 变体包括 **Verity、Falsity、Lovity、Zoria**。
 新增的 416 位里，非 BA 角色用首字 + 游戏色占位；BA 已换成 SchaleDB 的真实立绘。
@@ -221,6 +222,12 @@ Minecraft 分类共 36 位：24 位 YouTuber + 12 位模组生物/人。Verity �
 - 角色名单取自 **THBWiki《官方角色列表》**（`https://thwiki.cc/官方角色列表`），覆盖正作、旧作、出版物、音乐 CD 等登场角色，共 **179** 位（含博丽灵梦（旧作角色）等独立条目）。
 - 数据在 `assets/js/touhou.js`（新圈子 `th:东方Project`，角色 id `th:001`–`th:179`，标签标明正作 / 旧作游戏 / 刊物 / 音乐 CD 等出处）；头像为对应的本地文件 `assets/img/avatars/th_*.png`。
 - 179 位全部可 AI，且全部有角色卡。
+
+### 酒鬼女神的酒诡
+
+- 新增圈子「酒鬼女神的酒诡」，角色 **梵·醺儿**（`wine:fanxuner`），数据在 `assets/js/wine.js`。
+- 角色卡已写入 `assets/js/cards.js`：身份为地狱酒吧“万魔殿”的酒之恶魔，保留语句覆盖「亲爱的 / 称呼」「拼酒与轮盘」「灵魂与永远」「醉酒与万魔殿」等话题；已接入 AI。
+- 头像为官方角色立绘裁切的本地文件 `assets/img/avatars/wine_fanxuner.png`。
 
 ### 蔚蓝档案 · SchaleDB
 
@@ -246,6 +253,7 @@ Minecraft 分类共 36 位：24 位 YouTuber + 12 位模组生物/人。Verity �
 - Project SEKAI：官方角色立绘。
 - 热门番剧：AniList / Kitsu。
 - 东方Project：THBWiki《官方角色列表》（角色名、出处标签与本地头像）。
+- 酒鬼女神的酒诡：Steam 商店页与官方设定；梵·醺儿头像取自官方角色立绘（百度百科词条图册裁切）。
 
 非 BA 角色仍有部分按名字匹配，头像可能不准；BA 已统一使用 SchaleDB 的 Id，不再依赖名字匹配。其他作品想换库时，给出来源和角色 ID 规则即可逐批重建。
 
@@ -261,7 +269,8 @@ assets/
   js/mcyt.js        # MCYT 与模组角色补充
   js/roster-more.js # 补全角色（未接入 AI，显示「敬请期待」）
   js/touhou.js      # 东方Project 179 位角色（THBWiki 官方角色列表）
-  js/cards.js       # 848 位角色的静态种子角色卡
+  js/wine.js        # 酒鬼女神的酒诡：梵·醺儿
+  js/cards.js       # 849 位角色的静态种子角色卡
   js/vendor/webm-muxer.js # WebCodecs WebM 封装（MIT，仅视频离线编码使用）
   js/app.js         # 渲染、会话、AI 私聊、角色卡库、视频生成、登录
   fonts/Blueaka.woff2
@@ -274,7 +283,7 @@ scripts/
   render_mc_heads.py  # 同上，Python 版
   students.cn.json    # SchaleDB 数据缓存
 server/
-  server.js           # 本地 OpenAI 兼容代理 + 录像落盘
+  server.go           # 本地 OpenAI 兼容代理 + 录像落盘（Go）
   config.example.json # 配置模板（复制为 config.json 再填 key）
 docs/
   chrs-oauth.md
