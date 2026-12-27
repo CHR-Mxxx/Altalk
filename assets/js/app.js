@@ -33,6 +33,8 @@
   const TABS = [
     { id: 'private', icon: 'i-chat', label: '群聊' },
     { id: 'discover', icon: 'i-users', label: '联系人' },
+    { id: 'friends', icon: 'i-user-plus', label: '好友' },
+    { id: 'space', icon: 'i-compass', label: '空间' },
     { id: 'me', icon: 'i-user', label: '我' }
   ];
 
@@ -210,9 +212,47 @@
     cardEdit: null,
     cardEditError: '',
     cardEditBusy: false,
-    cardReviewBusy: false
+    cardReviewBusy: false,
+    social: {
+      loaded: false,
+      loading: false,
+      error: '',
+      section: 'friends',
+      overview: null,
+      users: [],
+      searchFor: '',
+      searchBusy: false,
+      searchError: '',
+      activeFriendId: null,
+      messages: [],
+      messagesLoading: false,
+      messagesError: '',
+      messagesFor: null,
+      draft: '',
+      busy: false
+    },
+    space: {
+      loaded: false,
+      loading: false,
+      error: '',
+      filter: 'all',
+      posts: [],
+      total: 0,
+      activePostId: null
+    },
+    publish: {
+      title: '',
+      body: '',
+      cover: '',
+      sourceNote: '',
+      pickerOpen: false,
+      pickerSessionId: null,
+      busy: false,
+      error: ''
+    }
   };
 
+  let socialPollTimer = null;
   let toastTimer = null;
 
   let refreshTimer = null;
@@ -531,6 +571,45 @@
           <div class="chips">${chipsHTML()}</div>
         </div>
         <div class="pane-scroll" id="paneScroll"></div>`;
+    } else if (state.tab === 'friends') {
+      const counts = (state.social.overview && state.social.overview.counts) || {};
+      pane.innerHTML = `
+        <div class="pane-head">
+          <div class="pane-title-row">
+            <h1 class="pane-title">好友<span class="pane-count" id="socialCountText">${counts.friends || 0} 位好友 · ${counts.followers || 0} 粉丝</span></h1>
+            <div class="pane-actions">
+              <button class="icon-btn" data-action="social-refresh" aria-label="刷新好友" title="刷新好友">${icon('i-refresh')}</button>
+            </div>
+          </div>
+          <label class="search">
+            ${icon('i-search')}
+            <input id="searchInput" type="text" placeholder="搜索 CHRS 用户（名字 / 邮箱 / UUID）" autocomplete="off" spellcheck="false">
+            <kbd class="kbd">Ctrl K</kbd>
+          </label>
+          <div class="chips social-tabs" id="socialTabs">${socialSectionChipsHTML()}</div>
+        </div>
+        <div class="pane-scroll" id="paneScroll"></div>`;
+    } else if (state.tab === 'space') {
+      pane.innerHTML = `
+        <div class="pane-head">
+          <div class="pane-title-row">
+            <h1 class="pane-title">空间<span class="pane-count" id="spaceCountText">${state.space.total || 0} 篇</span></h1>
+            <div class="pane-actions">
+              <button class="btn-publish" data-action="publish-post">${icon('i-plus')}<span>发布</span></button>
+              <button class="icon-btn" data-action="space-refresh" aria-label="刷新空间" title="刷新空间">${icon('i-refresh')}</button>
+            </div>
+          </div>
+          <label class="search">
+            ${icon('i-search')}
+            <input id="searchInput" type="text" placeholder="搜索空间内容或作者" autocomplete="off" spellcheck="false">
+            <kbd class="kbd">Ctrl K</kbd>
+          </label>
+          <div class="chips">
+            <button class="chip ${state.space.filter === 'all' ? 'active' : ''}" data-action="space-filter" data-filter="all" style="--gc:#b9bfc9"><span class="dot"></span>全部</button>
+            <button class="chip ${state.space.filter === 'mine' ? 'active' : ''}" data-action="space-filter" data-filter="mine" style="--gc:#3b6ef6"><span class="dot"></span>我的</button>
+          </div>
+        </div>
+        <div class="pane-scroll" id="paneScroll"></div>`;
     } else {
       pane.innerHTML = `
         <div class="pane-head">
@@ -664,6 +743,16 @@
       scroller.innerHTML = html;
       return;
     }
+    if (state.tab === 'friends') {
+      renderFriendsContent(scroller);
+      return;
+    }
+
+    if (state.tab === 'space') {
+      renderSpaceContent(scroller);
+      return;
+    }
+
     // me
     const auth = state.authUser || getAuth();
     const accountLabel = !auth ? '未登录' : auth.email || 'CHRS 账号';
@@ -742,7 +831,7 @@
       <button class="settings-row" data-action="about">
         <span class="settings-icon">${icon('i-info')}</span>
         <span class="settings-label">关于 Altalk</span>
-        <span class="settings-value">0.7.1</span>
+        <span class="settings-value">0.8.0</span>
         ${icon('i-chevron', 'chev')}
       </button>
       <button class="settings-row danger" data-action="reset">
@@ -761,6 +850,1103 @@
     </div>`;
   }
 
+  /* ---------------- friends & space ---------------- */
+  const CHRS_ORIGIN = CHRS_API.replace(/\/api\/?$/, '');
+  const SOCIAL_PREFIX = '/altalk/social';
+
+  function socialApi(path, options) {
+    return cardApi(SOCIAL_PREFIX + path, options);
+  }
+
+  function socialUserAvatar(user, cls) {
+    const initial = esc(((user && user.name) || '?').slice(0, 1));
+    const img = user && user.avatar_path ? `<img src="${esc(CHRS_ORIGIN + '/storage/' + user.avatar_path)}" alt="" loading="lazy">` : '';
+    return `<span class="avatar ${cls || 'av-40'} social-avatar"><span class="initial">${initial}</span>${img}</span>`;
+  }
+
+  function socialBadgeHTML(user) {
+    if (!user || !user.badge) return '';
+    const map = { contributor: 'Contributor', supporter: 'Contributor', super_admin: '总管理员', admin: '管理员' };
+    return `<span class="social-badge ${esc(user.badge)}">${esc(map[user.badge] || user.badge)}</span>`;
+  }
+
+  function formatSocialTime(iso) {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    const now = new Date();
+    if (d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate()) {
+      return pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+    if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}月${d.getDate()}日`;
+    return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`;
+  }
+
+  function excerptText(text, max) {
+    const s = String(text || '').replace(/\s+/g, ' ').trim();
+    return s.length > max ? s.slice(0, max) + '…' : s;
+  }
+
+  function publishTextOf(m) {
+    if (!m) return '';
+    if (m.kind === 'choice' && Array.isArray(m.options)) return m.options.join(' / ');
+    if (m.kind === 'story') return m.title || m.text || '';
+    return m.text || '';
+  }
+
+  function socialSectionChipsHTML() {
+    const c = (state.social.overview && state.social.overview.counts) || {};
+    const items = [
+      ['friends', '好友', c.friends],
+      ['following', '关注', c.following],
+      ['followers', '粉丝', c.followers],
+      ['requests', '请求', c.incoming_requests]
+    ];
+    return items
+      .map(
+        ([id, label, n]) =>
+          `<button class="chip ${state.social.section === id ? 'active' : ''}" data-action="social-section" data-section="${id}">${label}${
+            n ? ` <span class="chip-count">${n}</span>` : ''
+          }</button>`
+      )
+      .join('');
+  }
+
+  function ensureSocialLoaded() {
+    if (!state.authUser) return;
+    if (!state.social.loaded && !state.social.loading) loadSocialOverview();
+  }
+
+  function loadSocialOverview(silent, force) {
+    if (!state.authUser) return Promise.resolve();
+    if (state.social.loading && !force) return Promise.resolve();
+    const reqId = (state.social.reqId = (state.social.reqId || 0) + 1);
+    state.social.loading = true;
+    if (!silent) {
+      state.social.error = '';
+      if (state.tab === 'friends') renderListContent();
+    }
+    return socialApi('/overview')
+      .then((data) => {
+        if (reqId !== state.social.reqId) return;
+        state.social.overview = data;
+        state.social.loaded = true;
+        state.social.error = '';
+      })
+      .catch((err) => {
+        if (reqId !== state.social.reqId) return;
+        state.social.error = (err && err.message) || '好友加载失败';
+      })
+      .then(() => {
+        if (reqId !== state.social.reqId) return;
+        state.social.loading = false;
+        refreshSocialViews();
+      });
+  }
+
+  function refreshSocialViews() {
+    if (state.tab === 'friends') {
+      const counts = (state.social.overview && state.social.overview.counts) || {};
+      const cnt = $('#socialCountText');
+      if (cnt) cnt.textContent = `${counts.friends || 0} 位好友 · ${counts.followers || 0} 粉丝`;
+      const tabs = $('#socialTabs');
+      if (tabs) tabs.innerHTML = socialSectionChipsHTML();
+      const sc = $('#paneScroll');
+      const top = sc ? sc.scrollTop : 0;
+      renderListContent();
+      const sc2 = $('#paneScroll');
+      if (sc2) sc2.scrollTop = top;
+      if (!state.social.activeFriendId) renderDetail();
+    } else if (state.tab === 'space') {
+      const cnt = $('#spaceCountText');
+      if (cnt) cnt.textContent = `${state.space.total || 0} 篇`;
+      renderListContent();
+      if (!state.space.activePostId) renderDetail();
+    } else if (state.tab === 'me') {
+      renderListContent();
+    }
+  }
+
+  function loadSpace(silent, force) {
+    if (!state.authUser) return Promise.resolve();
+    if (state.space.loading && !force) return Promise.resolve();
+    if (state.space.loaded && !force) return Promise.resolve();
+    const reqId = (state.space.reqId = (state.space.reqId || 0) + 1);
+    state.space.loading = true;
+    state.space.error = '';
+    if (state.tab === 'space') renderListContent();
+    const query = state.space.filter === 'mine' ? '?per_page=50&mine=1' : '?per_page=50';
+    return socialApi('/posts' + query)
+      .then((data) => {
+        if (reqId !== state.space.reqId) return;
+        const posts = Array.isArray(data.posts) ? data.posts : [];
+        state.space.posts = posts;
+        state.space.total = Number(data.total || posts.length);
+        state.space.loaded = true;
+        state.space.error = '';
+        if (state.space.activePostId && !posts.some((p) => p.id === state.space.activePostId)) {
+          state.space.activePostId = null;
+        }
+      })
+      .catch((err) => {
+        if (reqId !== state.space.reqId) return;
+        state.space.error = (err && err.message) || '空间加载失败';
+      })
+      .then(() => {
+        if (reqId !== state.space.reqId) return;
+        state.space.loading = false;
+        if (state.tab === 'space') {
+          const cnt = $('#spaceCountText');
+          if (cnt) cnt.textContent = `${state.space.total || 0} 篇`;
+          renderListContent();
+          renderDetail();
+        } else if (state.tab === 'me') {
+          renderListContent();
+        }
+      });
+  }
+
+  function searchSocialUsers(q) {
+    state.social.searchFor = q;
+    state.social.searchBusy = true;
+    state.social.searchError = '';
+    renderListContent();
+    return socialApi('/users?q=' + encodeURIComponent(q))
+      .then((data) => {
+        if (state.social.searchFor !== q) return;
+        state.social.users = Array.isArray(data.users) ? data.users : [];
+      })
+      .catch((err) => {
+        if (state.social.searchFor !== q) return;
+        state.social.searchError = (err && err.message) || '搜索失败';
+        state.social.users = [];
+      })
+      .then(() => {
+        if (state.social.searchFor !== q) return;
+        state.social.searchBusy = false;
+        if (state.tab === 'friends' && state.query.trim() === q) renderListContent();
+      });
+  }
+
+  function socialActionButtonsHTML(u, opts) {
+    const o = opts || {};
+    const following = o.following !== undefined ? o.following : !!u.is_following;
+    const friend = o.friend !== undefined ? o.friend : !!u.is_friend;
+    const incomingId = o.incomingId !== undefined ? o.incomingId : u.incoming_request_id;
+    const outgoingId = o.outgoingId !== undefined ? o.outgoingId : u.outgoing_request_id;
+    if (o.requestIncoming) {
+      return `<button class="social-mini primary" data-action="accept-friend" data-id="${incomingId}">接受</button>
+        <button class="social-mini" data-action="decline-friend" data-id="${incomingId}">拒绝</button>`;
+    }
+    const parts = [];
+    if (friend) {
+      parts.push(`<button class="social-mini primary" data-action="open-social-chat" data-id="${u.id}">${icon('i-chat')}<span>私信</span></button>`);
+      parts.push(`<button class="social-mini" data-action="unfriend" data-id="${u.id}">删除好友</button>`);
+    } else if (incomingId) {
+      parts.push(`<button class="social-mini primary" data-action="accept-friend" data-id="${incomingId}">接受</button>`);
+    } else if (outgoingId) {
+      parts.push('<span class="social-mini ghost">已申请</span>');
+    } else {
+      parts.push(`<button class="social-mini primary" data-action="add-friend" data-id="${u.id}">${icon('i-user-plus')}<span>加好友</span></button>`);
+    }
+    if (!friend) {
+      parts.push(
+        `<button class="social-mini ${following ? 'ghost' : 'follow'}" data-action="toggle-follow" data-id="${u.id}" data-follow="${following ? '1' : '0'}">${
+          following ? '已关注' : '关注'
+        }</button>`
+      );
+    }
+    return parts.join('');
+  }
+
+  function socialUserRowHTML(u, opts) {
+    const friend = (opts && opts.friend) || u.is_friend;
+    return `<div class="social-user-row">
+      ${socialUserAvatar(u, 'av-40')}
+      <div class="social-user-main">
+        <div class="social-user-name">${esc(u.name || '用户')}${socialBadgeHTML(u)}</div>
+        <div class="social-user-sub">${esc(u.uuid ? 'UUID ' + u.uuid : 'CHRS 用户')}${friend ? ' · 好友' : ''}</div>
+      </div>
+      <div class="social-user-actions">${socialActionButtonsHTML(u, opts)}</div>
+    </div>`;
+  }
+
+  function socialFriendRowHTML(f) {
+    const lm = f.last_message;
+    const preview = lm ? (lm.from_me ? '我：' : '') + lm.body : '打个招呼吧';
+    return `<div class="chat-row social-friend-row ${state.social.activeFriendId === f.id ? 'active' : ''}">
+      <button class="social-friend-main" data-action="open-social-chat" data-id="${f.id}">
+        ${socialUserAvatar(f, 'av-40')}
+        <span class="row-main">
+          <span class="row-top"><span class="row-name">${esc(f.name || '用户')}${socialBadgeHTML(f)}</span><span class="row-time">${esc(formatSocialTime(lm && lm.created_at))}</span></span>
+          <span class="row-bot"><span class="row-preview">${esc(excerptText(preview, 40))}</span>${f.unread ? `<span class="badge">${f.unread > 99 ? '99+' : f.unread}</span>` : ''}</span>
+        </span>
+      </button>
+      <button class="social-row-del" data-action="unfriend" data-id="${f.id}" title="删除好友" aria-label="删除好友">${icon('i-trash')}</button>
+    </div>`;
+  }
+
+  function renderFriendsContent(scroller) {
+    const q = state.query.trim();
+    if (q) {
+      if (state.social.searchFor !== q && !state.social.searchBusy) searchSocialUsers(q);
+      if (state.social.searchBusy || state.social.searchFor !== q) {
+        scroller.innerHTML = `<div class="social-loading">正在搜索 CHRS 用户…</div>`;
+        return;
+      }
+      if (state.social.searchError) {
+        scroller.innerHTML = emptyListHTML('搜索失败', state.social.searchError);
+        return;
+      }
+      const users = state.social.users || [];
+      if (!users.length) {
+        scroller.innerHTML = emptyListHTML('没有找到用户', '换个名字、邮箱或 UUID 试试。');
+        return;
+      }
+      scroller.innerHTML =
+        `<div class="group-label"><span class="gdot-mini"></span>CHRS 用户<span class="count">${users.length}</span></div>` +
+        users.map((u) => socialUserRowHTML(u)).join('') +
+        `<div class="contact-sub">点击「加好友」发送请求，通过后即可私信。关注不需要对方同意。</div>`;
+      return;
+    }
+    if (!state.authUser) {
+      scroller.innerHTML = emptyListHTML('未登录', '请使用 CHRS 账号登录。');
+      return;
+    }
+    ensureSocialLoaded();
+    if (!state.social.loaded && state.social.loading) {
+      scroller.innerHTML = `<div class="social-loading">正在加载好友…</div>`;
+      return;
+    }
+    if (state.social.error) {
+      scroller.innerHTML = `<div class="chat-empty social-error"><h3>好友加载失败</h3><p>${esc(state.social.error)}</p><button class="btn-new" data-action="social-refresh">${icon('i-refresh')}<span>重试</span></button></div>`;
+      return;
+    }
+    const ov = state.social.overview;
+    if (!ov) {
+      scroller.innerHTML = `<div class="social-loading">正在加载好友…</div>`;
+      return;
+    }
+    const section = state.social.section;
+    if (section === 'friends') {
+      const friends = Array.isArray(ov.friends) ? ov.friends : [];
+      if (!friends.length) {
+        scroller.innerHTML = emptyListHTML('还没有好友', '在上方搜索 CHRS 用户，发送好友请求；通过后就可以在这里私信。');
+        return;
+      }
+      scroller.innerHTML =
+        `<div class="group-label"><span class="gdot-mini"></span>好友<span class="count">${friends.length}</span></div>` +
+        friends.map(socialFriendRowHTML).join('') +
+        `<div class="contact-sub">点击好友即可进入私信。好友之间才能收发私信。</div>`;
+      return;
+    }
+    if (section === 'following') {
+      const list = Array.isArray(ov.following) ? ov.following : [];
+      const friendIds = new Set((ov.friends || []).map((f) => f.id));
+      if (!list.length) {
+        scroller.innerHTML = emptyListHTML('还没有关注的人', '搜索用户并点击「关注」。');
+        return;
+      }
+      scroller.innerHTML =
+        `<div class="group-label"><span class="gdot-mini"></span>我关注的<span class="count">${list.length}</span></div>` +
+        list.map((u) => socialUserRowHTML(u, { following: true, friend: friendIds.has(u.id) })).join('');
+      return;
+    }
+    if (section === 'followers') {
+      const list = Array.isArray(ov.followers) ? ov.followers : [];
+      const followingIds = new Set((ov.following || []).map((f) => f.id));
+      const friendIds = new Set((ov.friends || []).map((f) => f.id));
+      if (!list.length) {
+        scroller.innerHTML = emptyListHTML('还没有粉丝', '别人关注你后会出现在这里。');
+        return;
+      }
+      scroller.innerHTML =
+        `<div class="group-label"><span class="gdot-mini"></span>我的粉丝<span class="count">${list.length}</span></div>` +
+        list.map((u) => socialUserRowHTML(u, { following: followingIds.has(u.id), friend: friendIds.has(u.id) })).join('');
+      return;
+    }
+    const incoming = Array.isArray(ov.incoming_requests) ? ov.incoming_requests : [];
+    const outgoing = Array.isArray(ov.outgoing_requests) ? ov.outgoing_requests : [];
+    let html = `<div class="group-label"><span class="gdot-mini"></span>收到的好友请求<span class="count">${incoming.length}</span></div>`;
+    html += incoming.length
+      ? incoming.map((r) => socialUserRowHTML(r.user, { requestIncoming: true, incomingId: r.id, friend: false, following: false })).join('')
+      : `<div class="social-empty-line">没有新的好友请求。</div>`;
+    html += `<div class="group-label" style="margin-top:16px"><span class="gdot-mini"></span>我发出的请求<span class="count">${outgoing.length}</span></div>`;
+    html += outgoing.length
+      ? outgoing.map((r) => socialUserRowHTML(r.user, { friend: false, following: false, outgoingId: r.id })).join('')
+      : `<div class="social-empty-line">还没有发出的好友请求。</div>`;
+    scroller.innerHTML = html;
+  }
+
+  function spaceCardHTML(p) {
+    const cover = p.cover
+      ? `<span class="space-cover"><img src="${esc(p.cover)}" alt="" loading="lazy"></span>`
+      : `<span class="space-cover placeholder"><b>${esc((p.title || '空').slice(0, 1))}</b><span>Altalk Space</span></span>`;
+    return `<button class="space-card ${state.space.activePostId === p.id ? 'active' : ''}" data-action="open-post" data-id="${p.id}">
+      ${cover}
+      <span class="space-card-body">
+        <span class="space-card-title">${esc(p.title || '无标题')}</span>
+        <span class="space-card-excerpt">${esc(excerptText(p.body, 72))}</span>
+        <span class="space-card-meta">${socialUserAvatar(p.author, 'av-24')}<span class="space-author-name">${esc((p.author && p.author.name) || '未知作者')}</span>${socialBadgeHTML(p.author)}<span class="dotsep">·</span><span>${esc(formatSocialTime(p.created_at))}</span>${p.is_mine ? '<span class="tag-mine">我的</span>' : ''}</span>
+      </span>
+    </button>`;
+  }
+
+  function renderSpaceContent(scroller) {
+    if (!state.authUser) {
+      scroller.innerHTML = emptyListHTML('未登录', '请使用 CHRS 账号登录。');
+      return;
+    }
+    if (!state.space.loaded && !state.space.loading) loadSpace();
+    if (state.space.loading && !state.space.posts.length) {
+      scroller.innerHTML = `<div class="social-loading">正在加载空间…</div>`;
+      return;
+    }
+    if (state.space.error && !state.space.posts.length) {
+      scroller.innerHTML = `<div class="chat-empty social-error"><h3>空间加载失败</h3><p>${esc(state.space.error)}</p><button class="btn-new" data-action="space-refresh">${icon('i-refresh')}<span>重试</span></button></div>`;
+      return;
+    }
+    const q = state.query.trim().toLowerCase();
+    const posts = (state.space.posts || []).filter((p) => {
+      if (!q) return true;
+      return [p.title, p.body, p.source_note, p.author && p.author.name].some((v) => String(v || '').toLowerCase().includes(q));
+    });
+    if (!posts.length) {
+      scroller.innerHTML = emptyListHTML(
+        q ? '没有找到内容' : state.space.filter === 'mine' ? '还没有发布过内容' : '空间还没有内容',
+        q ? '换个关键词试试。' : '点击右上角「发布」，写下第一篇内容，或从对话里选一段。'
+      );
+      return;
+    }
+    scroller.innerHTML =
+      `<div class="group-label"><span class="gdot-mini"></span>${state.space.filter === 'mine' ? '我的发布' : '全部动态'}<span class="count">${posts.length}</span></div>` +
+      posts.map(spaceCardHTML).join('') +
+      `<div class="contact-sub">共 ${state.space.total || posts.length} 篇内容。点击卡片阅读全文。</div>`;
+  }
+
+  function socialEmptyDetailHTML(iconId, title, sub, extra) {
+    return `<div class="detail-empty social-detail-empty">
+      <span class="brand-mark social-empty-mark">${icon(iconId)}</span>
+      <h2>${esc(title)}</h2>
+      <p>${esc(sub)}</p>
+      ${extra || ''}
+    </div>`;
+  }
+
+  function activeSocialFriend() {
+    const id = state.social.activeFriendId;
+    if (!id) return null;
+    const ov = state.social.overview;
+    const fromOv = ov && Array.isArray(ov.friends) ? ov.friends.find((f) => f.id === id) : null;
+    if (fromOv) return fromOv;
+    if (state.social.messagesFor && state.social.messagesFor.id === id) return state.social.messagesFor;
+    return { id, name: '好友', badge: null, avatar_path: null };
+  }
+
+  function socialMessagesHTML() {
+    if (state.social.messagesLoading && !state.social.messages.length) return `<div class="social-loading">正在加载私信…</div>`;
+    if (state.social.messagesError) return '';
+    if (!state.social.messages.length) return `<div class="chat-empty social-chat-empty"><h3>还没有私信</h3><p>发条消息打个招呼吧。</p></div>`;
+    return state.social.messages
+      .map((m, i) => {
+        const prev = state.social.messages[i - 1];
+        const first = !prev || prev.from_me !== m.from_me;
+        const user = activeSocialFriend();
+        const from = m.from_me ? 'me' : 'them';
+        const avatar = from === 'them' ? (first ? socialUserAvatar(user, 'av-36') : '<span class="msg-spacer"></span>') : '';
+        return `<div class="msg ${from} ${first ? 'first' : ''}">
+          ${avatar}
+          <div class="msg-body">
+            ${from === 'them' && first ? `<span class="msg-name">${esc((user && user.name) || '好友')}</span>` : ''}
+            <div class="bubble"><p>${esc(m.body)}</p></div>
+            ${first ? `<div class="msg-meta"><span>${esc(formatSocialTime(m.created_at))}</span></div>` : ''}
+          </div>
+        </div>`;
+      })
+      .join('');
+  }
+
+  function updateSocialMessagesBox(scrollBottom) {
+    const box = $('#socialMessages');
+    if (!box) return;
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    box.innerHTML = socialMessagesHTML();
+    if (scrollBottom || nearBottom) box.scrollTop = box.scrollHeight;
+  }
+
+  function scrollSocialMessages() {
+    window.setTimeout(() => {
+      const box = $('#socialMessages');
+      if (box) box.scrollTop = box.scrollHeight;
+    }, 20);
+  }
+
+  function renderFriendsDetail() {
+    const id = state.social.activeFriendId;
+    if (!id) {
+      return socialEmptyDetailHTML(
+        'i-users',
+        '和好友聊点什么',
+        '在左侧搜索 CHRS 用户、添加好友。通过后点击好友，就可以在这里私信。',
+        `<button class="btn-new" data-action="social-focus-search">${icon('i-search')}<span>搜索用户</span></button>`
+      );
+    }
+    const user = activeSocialFriend();
+    const sending = state.social.busy;
+    return `<div class="chat-pane social-chat-pane">
+      <header class="chat-head social-chat-head">
+        <button class="back-btn" data-action="back" aria-label="返回">${icon('i-back')}</button>
+        <div class="chat-id">
+          ${socialUserAvatar(user, 'av-40')}
+          <div class="chat-meta">
+            <div class="chat-title"><span class="chat-title-text">${esc((user && user.name) || '好友')}</span>${socialBadgeHTML(user)}</div>
+            <div class="chat-sub">CHRS 好友 · 私信</div>
+          </div>
+        </div>
+        <div class="chat-actions">
+          <button class="icon-btn" data-action="social-refresh-messages" title="刷新私信" aria-label="刷新私信">${icon('i-refresh')}</button>
+        </div>
+      </header>
+      <div class="messages" id="socialMessages" aria-live="polite">${socialMessagesHTML()}</div>
+      <div class="composer-wrap">
+        <div class="composer">
+          ${socialUserAvatar(user, 'av-36')}
+          <div class="input-shell">
+            <textarea id="socialComposerInput" rows="1" maxlength="2000" placeholder="给 ${esc((user && user.name) || '好友')} 发私信…" aria-label="私信输入框">${esc(state.social.draft)}</textarea>
+          </div>
+          <button class="send-btn" id="socialSendBtn" data-action="social-send" aria-label="发送" ${sending ? 'disabled' : ''}>${icon('i-send')}</button>
+        </div>
+        <div class="composer-hint">私信仅你和好友可见，保存在 CHRS 服务器。</div>
+      </div>
+    </div>`;
+  }
+
+  function renderSpaceDetail() {
+    const id = state.space.activePostId;
+    const post = id && (state.space.posts || []).find((p) => p.id === id);
+    if (!post) {
+      return socialEmptyDetailHTML(
+        'i-compass',
+        'Altalk 空间',
+        '这里汇集所有 CHRS 用户发布的图文内容。点开左侧卡片阅读全文，也可以发布你自己的文字。',
+        `<button class="btn-new" data-action="publish-post">${icon('i-plus')}<span>发布内容</span></button>`
+      );
+    }
+    const cover = post.cover ? `<div class="space-article-cover"><img src="${esc(post.cover)}" alt=""></div>` : '';
+    const paragraphs = String(post.body || '')
+      .split(/\n+/)
+      .map((x) => x.trim())
+      .filter(Boolean)
+      .map((x) => `<p>${esc(x).replace(/\n/g, '<br>')}</p>`)
+      .join('');
+    return `<div class="space-reader">
+      <header class="space-reader-head">
+        <button class="back-btn" data-action="back" aria-label="返回">${icon('i-back')}</button>
+        <span class="space-reader-kicker">Altalk Space</span>
+        <div class="space-reader-actions">
+          ${post.is_mine ? `<button class="icon-btn" data-action="delete-post" data-id="${post.id}" title="删除这篇内容" aria-label="删除这篇内容">${icon('i-trash')}</button>` : ''}
+        </div>
+      </header>
+      <div class="space-reader-scroll">
+        <article class="space-article">
+          ${cover}
+          <h1>${esc(post.title || '无标题')}</h1>
+          <div class="space-byline">
+            ${socialUserAvatar(post.author, 'av-36')}
+            <span class="space-byline-name">${esc((post.author && post.author.name) || '未知作者')}${socialBadgeHTML(post.author)}</span>
+            <span class="dotsep">·</span><span>${esc(formatSocialTime(post.created_at))}</span>
+            ${post.is_mine ? '<span class="tag-mine">我的</span>' : ''}
+          </div>
+          ${post.source_note ? `<div class="space-source">${icon('i-quote')}<span>${esc(post.source_note)}</span></div>` : ''}
+          <div class="space-body">${paragraphs || '<p></p>'}</div>
+        </article>
+      </div>
+    </div>`;
+  }
+
+  function defaultPublish() {
+    return {
+      title: '',
+      body: '',
+      cover: '',
+      sourceNote: '',
+      pickerOpen: false,
+      pickerSessionId: state.activeId || (state.sessions[0] && state.sessions[0].id) || null,
+      pickerIds: [],
+      busy: false,
+      error: ''
+    };
+  }
+
+  function openPublishModal(seed) {
+    const p = defaultPublish();
+    if (seed && typeof seed === 'object') {
+      if (seed.title) p.title = seed.title;
+      if (seed.body) p.body = seed.body;
+      if (seed.sourceNote) p.sourceNote = seed.sourceNote;
+    }
+    state.publish = p;
+    state.modal = 'publish';
+    renderOverlay();
+    window.setTimeout(() => {
+      const ta = $('#postBody');
+      if (ta) ta.focus();
+    }, 40);
+  }
+
+  function publishPickerHTML() {
+    const p = state.publish;
+    const sessions = state.sessions || [];
+    if (!sessions.length) return '<div class="publish-picker"><div class="publish-hint">还没有本地对话，先在群聊里写一些内容再来选段。</div></div>';
+    if (!sessions.some((s) => s.id === p.pickerSessionId)) p.pickerSessionId = sessions[0].id;
+    const s = sessions.find((x) => x.id === p.pickerSessionId) || sessions[0];
+    const picked = new Set(p.pickerIds);
+    const rows = (s.messages || [])
+      .filter((m) => m.kind !== 'image' && m.kind !== 'sticker')
+      .map((m) => ({ m, text: publishTextOf(m).trim() }))
+      .filter((x) => x.text);
+    const options = sessions
+      .map((x) => `<option value="${esc(x.id)}" ${x.id === s.id ? 'selected' : ''}>${esc(x.title || '未命名对话')}</option>`)
+      .join('');
+    return `<div class="publish-picker">
+      <label class="publish-field compact"><span>选择本地对话</span><select id="postPickSession" class="settings-input">${options}</select></label>
+      <div class="publish-pick-list">
+        ${
+          rows.length
+            ? rows
+                .map(({ m, text }) => {
+                  const sender = senderOf(m, s);
+                  const name = sender ? sender.name : isNarration(m) ? '旁白' : '消息';
+                  return `<label class="publish-pick-row">
+                    <input type="checkbox" data-publish-pick="${esc(m.id)}" ${picked.has(String(m.id)) ? 'checked' : ''}>
+                    <span class="pick-sender">${esc(name)}</span>
+                    <span class="pick-text">${esc(excerptText(text, 120))}</span>
+                  </label>`;
+                })
+                .join('')
+            : '<div class="publish-hint">这段对话里还没有可发布的文字内容。</div>'
+        }
+      </div>
+      <div class="publish-pick-actions"><span class="publish-hint" id="publishPickCount">已选 ${p.pickerIds.length} 段</span><button type="button" class="publish-insert" data-action="publish-insert">插入正文</button></div>
+    </div>`;
+  }
+
+  function renderPublishModal() {
+    const p = state.publish;
+    return `<div class="overlay" data-action="overlay-close">
+      <div class="modal publish-modal" role="dialog" aria-modal="true" aria-label="发布到空间">
+        <div class="modal-head">
+          <div>
+            <div class="modal-title">发布到空间</div>
+            <div class="modal-sub">写下你的内容，所有 CHRS 用户都可以在空间里看到</div>
+          </div>
+          <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
+        </div>
+        <div class="modal-body publish-body">
+          <label class="publish-field"><span>标题（可选）</span><input id="postTitle" type="text" maxlength="120" value="${esc(p.title)}" placeholder="给这段内容起个标题" autocomplete="off"></label>
+          <label class="publish-field"><span>正文</span><textarea id="postBody" rows="6" maxlength="20000" placeholder="写下你想说的…">${esc(p.body)}</textarea></label>
+          <div class="publish-cover-row">
+            <div class="publish-cover-preview ${p.cover ? 'has' : ''}">
+              ${p.cover ? `<img src="${esc(p.cover)}" alt="">` : `<span class="publish-cover-empty">${icon('i-image')}<span>封面（可选）</span></span>`}
+            </div>
+            <div class="publish-cover-actions">
+              <label class="publish-file-btn">${icon('i-image')}<span>${p.cover ? '更换封面' : '上传封面'}</span><input id="postCoverInput" type="file" accept="image/png,image/jpeg,image/webp" hidden></label>
+              ${p.cover ? `<button type="button" class="publish-remove-cover" data-action="publish-remove-cover">移除封面</button>` : ''}
+              <span class="publish-hint">支持 PNG / JPG / WebP，自动压缩。</span>
+            </div>
+          </div>
+          <label class="publish-field"><span>来源备注（可选）</span><input id="postSourceNote" type="text" maxlength="200" value="${esc(p.sourceNote)}" placeholder="例如：来自群聊「往生堂今天也很忙」" autocomplete="off"></label>
+          <button type="button" class="publish-pick-toggle" data-action="publish-picker-toggle">${icon('i-chat')}<span>从我的对话选段</span>${icon('i-chevron')}</button>
+          ${p.pickerOpen ? publishPickerHTML() : ''}
+          ${p.error ? `<div class="publish-error">${esc(p.error)}</div>` : ''}
+        </div>
+        <div class="publish-actions">
+          <button type="button" class="rename-cancel" data-action="close-modal">取消</button>
+          <button type="button" class="rename-save" id="publishSubmit" data-action="publish-submit" ${p.busy ? 'disabled' : ''}>${p.busy ? '发布中…' : '发布'}</button>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function insertPickedToPublish() {
+    const p = state.publish;
+    const s = state.sessions.find((x) => x.id === p.pickerSessionId);
+    if (!s) return;
+    const picked = new Set(p.pickerIds);
+    const texts = (s.messages || [])
+      .filter((m) => picked.has(String(m.id)))
+      .map(publishTextOf)
+      .filter(Boolean);
+    if (!texts.length) {
+      toast('先勾选要发布的段落');
+      return;
+    }
+    p.body = (p.body.trim() ? p.body.trim() + '\n\n' : '') + texts.join('\n\n');
+    if (!p.sourceNote.trim()) p.sourceNote = '来自对话「' + (s.title || '未命名对话') + '」';
+    p.pickerOpen = false;
+    p.pickerIds = [];
+    renderOverlay();
+    window.setTimeout(() => {
+      const ta = $('#postBody');
+      if (ta) {
+        ta.focus();
+        ta.scrollTop = ta.scrollHeight;
+      }
+    }, 30);
+  }
+
+  function compressCoverFile(file) {
+    return new Promise((resolve, reject) => {
+      if (!file) return reject(new Error('请选择图片'));
+      if (!/^image\//.test(file.type || '')) return reject(new Error('请选择图片文件'));
+      if (file.size > 8 * 1024 * 1024) return reject(new Error('图片不能超过 8MB'));
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('读取图片失败'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const max = 1280;
+          const scale = Math.min(1, max / Math.max(img.width || 1, img.height || 1));
+          const w = Math.max(1, Math.round((img.width || 1) * scale));
+          const h = Math.max(1, Math.round((img.height || 1) * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          let url = canvas.toDataURL('image/jpeg', 0.82);
+          if (url.length > 2400000) url = canvas.toDataURL('image/jpeg', 0.68);
+          if (url.length > 2400000) {
+            reject(new Error('图片太大，压缩后仍超过限制，请换一张。'));
+            return;
+          }
+          resolve(url);
+        };
+        img.onerror = () => reject(new Error('图片解析失败'));
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function onPostCoverChange(input) {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    try {
+      const cover = await compressCoverFile(file);
+      state.publish.cover = cover;
+      state.publish.error = '';
+      renderOverlay();
+      toast('封面已添加');
+    } catch (err) {
+      toast((err && err.message) || '封面处理失败');
+    }
+  }
+
+  async function submitPublish() {
+    const p = state.publish;
+    const body = p.body.trim();
+    if (!body) {
+      p.error = '正文不能为空。';
+      renderOverlay();
+      return;
+    }
+    if (p.busy) return;
+    p.busy = true;
+    p.error = '';
+    renderOverlay();
+    try {
+      const data = await socialApi('/posts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: p.title.trim(),
+          body,
+          cover: p.cover || null,
+          source_note: p.sourceNote.trim() || null
+        })
+      });
+      state.publish = defaultPublish();
+      closeModal();
+      toast('已发布到空间。');
+      state.tab = 'space';
+      state.query = '';
+      state.mobileChat = false;
+      state.space.filter = 'all';
+      state.space.loaded = false;
+      state.space.activePostId = data && data.post ? data.post.id : null;
+      save();
+      renderAll();
+      loadSpace(false, true);
+    } catch (err) {
+      p.busy = false;
+      p.error = (err && err.message) || '发布失败';
+      renderOverlay();
+    }
+  }
+
+  function openPublishFromMessage(msgId) {
+    const s = activeSession();
+    if (!s) {
+      toast('先打开一段对话');
+      return;
+    }
+    const m = (s.messages || []).find((x) => String(x.id) === String(msgId));
+    if (!m) return;
+    const text = publishTextOf(m).trim();
+    if (!text) {
+      toast('这条消息没有可发布的文字');
+      return;
+    }
+    openPublishModal({ body: text, sourceNote: `来自${isGroup(s) ? '群聊' : 'AI 私聊'}「${s.title}」` });
+  }
+
+  function openSocialChat(userId) {
+    if (!userId) return;
+    clearToast();
+    state.tab = 'friends';
+    state.query = '';
+    state.social.activeFriendId = userId;
+    state.social.messages = [];
+    state.social.messagesError = '';
+    state.social.messagesLoading = true;
+    state.social.messagesFor = null;
+    state.social.draft = '';
+    state.mobileChat = true;
+    state.menu = null;
+    const ov = state.social.overview;
+    if (ov && Array.isArray(ov.friends)) ov.friends.forEach((f) => (f.id === userId ? (f.unread = 0) : null));
+    closeMenus();
+    save();
+    renderAll();
+    fetchSocialMessages(userId, false);
+  }
+
+  function fetchSocialMessages(userId, silent) {
+    if (!userId) return Promise.resolve();
+    if (!silent) {
+      state.social.messagesLoading = true;
+      state.social.messagesError = '';
+    }
+    return socialApi('/messages/' + userId)
+      .then((data) => {
+        if (state.social.activeFriendId !== userId) return;
+        state.social.messages = Array.isArray(data.messages) ? data.messages : [];
+        if (data.user) state.social.messagesFor = data.user;
+        state.social.messagesError = '';
+        state.social.messagesLoading = false;
+        const ov = state.social.overview;
+        if (ov && Array.isArray(ov.friends)) ov.friends.forEach((f) => (f.id === userId ? (f.unread = 0) : null));
+        if (state.tab === 'friends' && state.social.activeFriendId === userId) {
+          if (silent) updateSocialMessagesBox(true);
+          else {
+            renderDetail();
+            scrollSocialMessages();
+          }
+          renderListContent();
+        }
+      })
+      .catch((err) => {
+        if (state.social.activeFriendId !== userId) return;
+        state.social.messagesLoading = false;
+        if (!silent) {
+          state.social.messagesError = (err && err.message) || '消息加载失败';
+          renderDetail();
+        }
+      });
+  }
+
+  async function sendSocialMessage() {
+    const id = state.social.activeFriendId;
+    const input = $('#socialComposerInput');
+    const text = String((input ? input.value : state.social.draft) || '').trim();
+    if (!id || !text || state.social.busy) return;
+    state.social.busy = true;
+    state.social.draft = '';
+    const btn = $('#socialSendBtn');
+    if (btn) btn.disabled = true;
+    try {
+      const data = await socialApi('/messages/' + id, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ body: text })
+      });
+      if (state.social.activeFriendId === id) {
+        if (data && data.message) state.social.messages.push(data.message);
+        const ov = state.social.overview;
+        const fr = ov && Array.isArray(ov.friends) ? ov.friends.find((f) => f.id === id) : null;
+        if (fr && data && data.message) fr.last_message = { body: data.message.body, from_me: true, created_at: data.message.created_at };
+        renderDetail();
+        scrollSocialMessages();
+        const ni = $('#socialComposerInput');
+        if (ni) ni.focus();
+        renderListContent();
+      }
+    } catch (err) {
+      state.social.draft = text;
+      toast((err && err.message) || '发送失败');
+      const ni = $('#socialComposerInput');
+      if (ni) ni.value = text;
+    } finally {
+      state.social.busy = false;
+      const b = $('#socialSendBtn');
+      if (b) b.disabled = false;
+    }
+  }
+
+  async function socialToggleFollow(userId, isFollowing) {
+    if (!userId) return;
+    try {
+      const data = await socialApi(isFollowing ? '/unfollow' : '/follow', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: userId })
+      });
+      toast(data && data.is_following ? '已关注。' : '已取消关注。');
+    } catch (err) {
+      toast((err && err.message) || '操作失败');
+    }
+    if (state.query.trim()) searchSocialUsers(state.query.trim());
+    await loadSocialOverview(true, true);
+  }
+
+  async function socialAddFriend(userId) {
+    if (!userId) return;
+    try {
+      const data = await socialApi('/friend-requests', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ user_id: userId })
+      });
+      toast((data && data.message) || '好友请求已发送。');
+    } catch (err) {
+      toast((err && err.message) || '操作失败');
+    }
+    if (state.query.trim()) searchSocialUsers(state.query.trim());
+    await loadSocialOverview(true, true);
+  }
+
+  async function socialRespondRequest(id, accept) {
+    if (!id) return;
+    try {
+      const data = await socialApi('/friend-requests/' + id + (accept ? '/accept' : '/decline'), { method: 'POST' });
+      toast((data && data.message) || (accept ? '已同意好友请求。' : '已拒绝好友请求。'));
+    } catch (err) {
+      toast((err && err.message) || '操作失败');
+    }
+    if (state.query.trim()) searchSocialUsers(state.query.trim());
+    await loadSocialOverview(true, true);
+  }
+
+  async function socialRemoveFriend(userId) {
+    if (!userId) return;
+    if (!window.confirm('删除这位好友？私信记录会保留在服务器上。')) return;
+    try {
+      const data = await socialApi('/friends/' + userId + '/remove', { method: 'POST' });
+      toast((data && data.message) || '已删除好友。');
+      if (state.social.activeFriendId === userId) {
+        state.social.activeFriendId = null;
+        state.social.messages = [];
+        state.social.messagesFor = null;
+        state.mobileChat = false;
+        renderAll();
+      }
+    } catch (err) {
+      toast((err && err.message) || '操作失败');
+    }
+    if (state.query.trim()) searchSocialUsers(state.query.trim());
+    await loadSocialOverview(true, true);
+  }
+
+  function openSpacePost(id) {
+    const p = (state.space.posts || []).find((x) => x.id === id);
+    if (!p) return;
+    clearToast();
+    state.space.activePostId = id;
+    state.mobileChat = true;
+    state.menu = null;
+    closeMenus();
+    renderAll();
+    window.setTimeout(() => {
+      const sc = $('.space-reader-scroll');
+      if (sc) sc.scrollTop = 0;
+    }, 20);
+  }
+
+  async function deleteSpacePost(id) {
+    if (!id) return;
+    if (!window.confirm('删除这篇空间内容？删除后无法恢复。')) return;
+    try {
+      await socialApi('/posts/' + id, { method: 'DELETE' });
+      state.space.posts = (state.space.posts || []).filter((p) => p.id !== id);
+      state.space.total = Math.max(0, (state.space.total || 1) - 1);
+      if (state.space.activePostId === id) {
+        state.space.activePostId = null;
+        state.mobileChat = false;
+      }
+      toast('已删除。');
+      renderAll();
+      loadSpace(false, true);
+    } catch (err) {
+      toast((err && err.message) || '删除失败');
+    }
+  }
+
+  function startSocialPolling() {
+    stopSocialPolling();
+    socialPollTimer = window.setInterval(() => {
+      if (!state.authUser || document.hidden) return;
+      if (state.tab === 'friends') {
+        loadSocialOverview(true, true);
+        const id = state.social.activeFriendId;
+        if (id && state.mobileChat) fetchSocialMessages(id, true);
+      } else if (state.tab === 'space') {
+        loadSpace(true, true);
+      }
+    }, 15000);
+  }
+
+  function stopSocialPolling() {
+    if (socialPollTimer) {
+      clearInterval(socialPollTimer);
+      socialPollTimer = null;
+    }
+  }
+
+  function resetSocialState() {
+    stopSocialPolling();
+    state.social = {
+      loaded: false,
+      loading: false,
+      error: '',
+      section: 'friends',
+      overview: null,
+      users: [],
+      searchFor: '',
+      searchBusy: false,
+      searchError: '',
+      activeFriendId: null,
+      messages: [],
+      messagesLoading: false,
+      messagesError: '',
+      messagesFor: null,
+      draft: '',
+      busy: false
+    };
+    state.space = { loaded: false, loading: false, error: '', filter: 'all', posts: [], total: 0, activePostId: null };
+    state.publish = defaultPublish();
+  }
+
+  function handleSocialClick(action, el) {
+    switch (action) {
+      case 'social-refresh':
+        if (state.tab === 'space') loadSpace(true, true);
+        else loadSocialOverview(true, true);
+        loadSpace(false, true);
+        toast('已刷新');
+        return true;
+      case 'space-refresh':
+        loadSpace(false, true);
+        return true;
+      case 'social-section':
+        state.social.section = el.dataset.section === 'following' ? 'following' : el.dataset.section === 'followers' ? 'followers' : el.dataset.section === 'requests' ? 'requests' : 'friends';
+        state.query = '';
+        renderListPane();
+        return true;
+      case 'open-social-section': {
+        closeMenus();
+        state.tab = 'friends';
+        state.query = '';
+        state.social.section = el.dataset.section || 'friends';
+        state.mobileChat = false;
+        save();
+        renderAll();
+        loadSocialOverview(true, true);
+        return true;
+      }
+      case 'space-filter': {
+        state.space.filter = el.dataset.filter === 'mine' ? 'mine' : 'all';
+        state.space.loaded = false;
+        state.space.loading = false;
+        state.query = '';
+        renderListPane();
+        loadSpace(false, true);
+        return true;
+      }
+      case 'social-focus-search': {
+        if (state.mobileChat) closeMobileChat();
+        const inp = $('#searchInput');
+        if (inp) {
+          inp.focus();
+          if (inp.scrollIntoView) inp.scrollIntoView({ block: 'nearest' });
+        }
+        return true;
+      }
+      case 'toggle-follow':
+        socialToggleFollow(Number(el.dataset.id), el.dataset.follow === '1');
+        return true;
+      case 'add-friend':
+        socialAddFriend(Number(el.dataset.id));
+        return true;
+      case 'accept-friend':
+        socialRespondRequest(Number(el.dataset.id), true);
+        return true;
+      case 'decline-friend':
+        socialRespondRequest(Number(el.dataset.id), false);
+        return true;
+      case 'unfriend':
+        socialRemoveFriend(Number(el.dataset.id));
+        return true;
+      case 'open-social-chat':
+        openSocialChat(Number(el.dataset.id));
+        return true;
+      case 'social-refresh-messages':
+        if (state.social.activeFriendId) {
+          state.social.messagesLoading = true;
+          state.social.messagesError = '';
+          renderDetail();
+          fetchSocialMessages(state.social.activeFriendId, false);
+        }
+        return true;
+      case 'social-send':
+        sendSocialMessage();
+        return true;
+      case 'publish-post':
+        openPublishModal();
+        return true;
+      case 'publish-picker-toggle':
+        state.publish.pickerOpen = !state.publish.pickerOpen;
+        if (state.publish.pickerOpen && !state.publish.pickerSessionId) {
+          state.publish.pickerSessionId = state.activeId || (state.sessions[0] && state.sessions[0].id) || null;
+        }
+        renderOverlay();
+        return true;
+      case 'publish-insert':
+        insertPickedToPublish();
+        return true;
+      case 'publish-submit':
+        submitPublish();
+        return true;
+      case 'publish-remove-cover':
+        state.publish.cover = '';
+        renderOverlay();
+        return true;
+      case 'open-post':
+        openSpacePost(Number(el.dataset.id));
+        return true;
+      case 'delete-post':
+        deleteSpacePost(Number(el.dataset.id));
+        return true;
+      case 'share-to-space':
+        openPublishFromMessage(el.dataset.id);
+        return true;
+      default:
+        return false;
+    }
+  }
+
   /* ---------------- detail ---------------- */
   function renderDetail() {
     const detail = $('#detailPane');
@@ -768,13 +1954,21 @@
 
     if (state.tab === 'me') {
       detail.innerHTML = mePageHTML();
+    } else if (state.tab === 'friends') {
+      detail.innerHTML = renderFriendsDetail();
+    } else if (state.tab === 'space') {
+      detail.innerHTML = renderSpaceDetail();
     } else {
       const contacts = state.tab === 'discover';
       if (s && (contacts ? s.kind === 'private' : s.kind === 'group')) renderChat(s, detail);
       else detail.innerHTML = emptyDetailHTML(contacts ? 'contacts' : 'groups');
     }
 
-    const open = state.mobileChat && !!s && ((state.tab === 'private' && s.kind === 'group') || (state.tab === 'discover' && s.kind === 'private'));
+    const open =
+      state.mobileChat &&
+      ((!!s && ((state.tab === 'private' && s.kind === 'group') || (state.tab === 'discover' && s.kind === 'private'))) ||
+        (state.tab === 'friends' && !!state.social.activeFriendId) ||
+        (state.tab === 'space' && !!state.space.activePostId));
     $('#app').classList.toggle('chat-open', !!open);
   }
 
@@ -1034,7 +2228,9 @@
     const narrationMsg = isNarration(m);
     const noticeMsg = isSystemNotice(m);
     const editable = m.kind !== 'sticker' && m.kind !== 'image' && m.kind !== 'system';
+    const shareable = !m.roleNotice && m.kind !== 'sticker' && m.kind !== 'image' && String(publishTextOf(m) || '').trim();
     return `<div class="msg-actions">
+      ${shareable ? `<button class="msg-share" data-action="share-to-space" data-id="${esc(m.id)}" title="发布到空间" aria-label="发布到空间">${icon('i-spark')}</button>` : ''}
       ${editable ? `<button class="msg-edit" data-action="edit-msg" data-id="${esc(m.id)}" title="修改这段文字" aria-label="修改文字">${icon('i-edit')}</button>` : ''}
       <button class="msg-delete" data-action="delete-msg" data-id="${esc(m.id)}" title="${narrationMsg ? '删除这条旁白' : noticeMsg ? '删除这条系统消息' : '删除这条消息'}" aria-label="${narrationMsg ? '删除旁白' : noticeMsg ? '删除系统消息' : '删除消息'}">${icon('i-trash')}</button>
     </div>`;
@@ -3631,6 +4827,8 @@
     closeMenus();
     save();
     renderAll();
+    if (tab === 'friends' && state.authUser) loadSocialOverview(true, true);
+    else if (tab === 'space' && state.authUser) loadSpace(false, true);
   }
 
   function openChat(id, keepTab) {
@@ -4047,6 +5245,10 @@
     const root = $('#overlayRoot');
     if (!state.modal) {
       root.innerHTML = '';
+      return;
+    }
+    if (state.modal === 'publish') {
+      root.innerHTML = renderPublishModal();
       return;
     }
     if (state.modal === 'cards') {
@@ -4677,13 +5879,13 @@
           <div class="modal-head">
             <div>
               <div class="modal-title">关于 Altalk</div>
-              <div class="modal-sub">Preview 0.7.1</div>
+              <div class="modal-sub">Preview 0.8.0</div>
             </div>
             <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
           </div>
           <div class="modal-body about-body">
             <p>Altalk 是一个多作品角色聊天与剧情创作工具。先选角色，再写对话，最后导出成可以分享的图或视频。</p>
-            <p>当前版本是 <b>0.7.1 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
+            <p>当前版本是 <b>0.8.0 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
             <ul class="about-list">
               ${GAMES.map((g) => `<li style="--gc:${g.color}"><span class="swatch"></span>${esc(g.name)}<b>${esc(g.source)}</b></li>`).join('')}
             </ul>
@@ -4798,26 +6000,40 @@
         <p><b>M3 · 可动</b>：时间轴播放器、视频 / GIF 导出、BGM 与音效。</p>
         <p><b>M4 · 可扩展</b>：AI 剧本工坊、更多游戏数据包、桌面与移动端打包。</p>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Preview 0.7.1 · 仅本地保存</div>
+      <div class="version-row"><span class="version-dot"></span>Preview 0.8.0 · 仅本地保存</div>
     </div></div>`;
   }
 
   function mePageHTML() {
+    const ov = state.social.overview;
+    const sc = (ov && ov.counts) || {};
     return `<div class="page-pane"><div class="page-inner">
       <span class="kicker">About</span>
       <h2>一个创作者，<em>多个世界</em></h2>
       <p class="lede">Altalk 把不同作品里的角色放进同一个聊天壳里。你不需要在几个 App 之间来回切换——在这里，你可以是任何身份，写下他们的对话。</p>
+      <div class="me-social-card">
+        <div class="me-social-head"><b>社交</b><span>好友、粉丝与空间</span></div>
+        <div class="me-social-grid">
+          <button type="button" data-action="open-social-section" data-section="friends"><b>${sc.friends || 0}</b><span>好友</span></button>
+          <button type="button" data-action="open-social-section" data-section="followers"><b>${sc.followers || 0}</b><span>粉丝</span></button>
+          <button type="button" data-action="tab" data-tab="space"><b>${state.space.total || 0}</b><span>空间内容</span></button>
+        </div>
+        <div class="me-social-links">
+          <button type="button" data-action="open-social-section" data-section="friends">打开好友${icon('i-chevron')}</button>
+          <button type="button" data-action="tab" data-tab="space">打开空间${icon('i-chevron')}</button>
+        </div>
+      </div>
       <div class="steps">
         <div class="step"><b><i>${GAMES.length}</i>个圈子</b><p>蔚蓝档案、原神、星穹铁道、FGO、明日方舟、Vocaloid、MC、PJSK、热门番剧、东方Project 与酒鬼女神的酒诡。</p></div>
         <div class="step"><b><i>${CHARACTERS.length}</i>位角色</b><p>统一的名字、阵营与立绘索引，搜索和筛选跨作品生效。</p></div>
-        <div class="step"><b><i>0</i>条上传</b><p>所有对话只存在本机浏览器，没有账号，也不会上传。</p></div>
+        <div class="step"><b><i>0</i>条上传</b><p>对话只存在本机浏览器；好友与空间内容会同步到 CHRS 服务器。</p></div>
       </div>
       <div class="hr"></div>
       <p class="sub-title">数据与素材</p>
       <div class="about-block">
         <p>立绘与角色数据来自公开资料站：Kivo / BlueArcbox（蔚蓝档案）、Enka Network（原神）、StarRailRes（星穹铁道）、Atlas Academy（FGO）、Aceship（明日方舟）、AniList / Kitsu（Vocaloid 与番剧）、SEGA 官方素材（PJSK）、mc-heads / Minotar（MC）。</p>
         <p>角色形象、名称与相关设定版权归各作品及权利方所有。Altalk 是非官方同人工具，仅供学习交流，禁止商业使用。</p>
-        <p>当前是 <b>0.7.1 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
+        <p>当前是 <b>0.8.0 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
       </div>
       <div class="pill-row">
         <span class="pill">Vanilla JS</span>
@@ -4825,7 +6041,7 @@
         <span class="pill">Local-first</span>
         <span class="pill">Blueaka</span>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.7.1 · 2026.12</div>
+      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.8.0 · 2026.12</div>
     </div></div>`;
   }
 
@@ -4961,7 +6177,7 @@
             </div>
             <div class="auth-quote">「老师，今天也一起偷懒吧。」<span>— 星野 · 阿拜多斯</span></div>
           </div>
-          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.7.1</span></div>
+          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.8.0</span></div>
         </aside>
 
         <main class="auth-panel">
@@ -5017,6 +6233,9 @@
     }, 30);
     scheduleRefresh(state.authUser);
     loadCards();
+    loadSocialOverview(true, true);
+    loadSpace(false, true);
+    startSocialPolling();
   }
 
   function scheduleRefresh(auth) {
@@ -5465,6 +6684,7 @@
     }
     clearAuth();
     state.authUser = null;
+    resetSocialState();
     state.tab = 'private';
     state.mobileChat = false;
     state.menu = null;
@@ -5720,6 +6940,8 @@
       if (e.target === el) closeModal();
       return;
     }
+
+    if (handleSocialClick(action, el)) return;
 
     switch (action) {
       case 'home':
@@ -6129,6 +7351,24 @@
         onVideoRangeInput(t);
         return;
       }
+      if (t.id === 'socialComposerInput') {
+        state.social.draft = t.value;
+        t.style.height = 'auto';
+        t.style.height = Math.min(160, t.scrollHeight) + 'px';
+        return;
+      }
+      if (t.id === 'postTitle') {
+        state.publish.title = t.value;
+        return;
+      }
+      if (t.id === 'postBody') {
+        state.publish.body = t.value;
+        return;
+      }
+      if (t.id === 'postSourceNote') {
+        state.publish.sourceNote = t.value;
+        return;
+      }
       if (t.id === 'cardSearch') {
         state.cardBrowseQuery = t.value;
         renderCardGrid();
@@ -6152,8 +7392,35 @@
         onVideoRangeInput(t);
         return;
       }
+      if (t.id === 'postPickSession') {
+        state.publish.pickerSessionId = t.value;
+        state.publish.pickerIds = [];
+        renderOverlay();
+        return;
+      }
+      if (t.id === 'postCoverInput') {
+        onPostCoverChange(t);
+        return;
+      }
+      if (t.dataset && t.dataset.publishPick) {
+        const pid = String(t.dataset.publishPick);
+        const set = new Set(state.publish.pickerIds);
+        if (t.checked) set.add(pid);
+        else set.delete(pid);
+        state.publish.pickerIds = Array.from(set);
+        const count = document.querySelector('#publishPickCount');
+        if (count) count.textContent = `已选 ${set.size} 段`;
+        return;
+      }
       if (t.id !== 'replayInterval' && t.id !== 'replayIntervalSetting' && t.id !== 'videoInterval') return;
       if (!applyReplayInterval(t.value, t)) t.value = String(state.replayInterval);
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.shiftKey || e.isComposing) return;
+      const t = e.target;
+      if (!t || t.id !== 'socialComposerInput') return;
+      e.preventDefault();
+      sendSocialMessage();
     });
     document.addEventListener('click', onAuthClick);
     document.addEventListener('pointerdown', onDocPointerDown, true);

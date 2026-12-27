@@ -1,7 +1,7 @@
 # Altalk · 多游戏角色聊天与剧情创作工具
 
 > 把不同作品里的角色放进同一个聊天壳里。群聊手动写台词，私聊让 DeepSeek / Agnes 等模型用角色口吻回复。   
-> 当前是 **0.7.1 预览版**：CHRS OAuth 登录 + 11 个圈子 / 849 位角色（全部带角色卡）+ 角色卡库与总管理员审核 + 两套聊天 UI 风格（Momotalk / Altalk）即时切换 + 群聊（可增删成员）+ AI 私聊（支持 Agnes 海外源 / 国内源分别配置）+ 对话视频生成（可选头尾与 UI 风格）+ 本地 Go 编写的 OpenAI 兼容代理，桌面端使用 **MyGo** 框架，并提供 Windows 安装包。
+> 当前是 **0.8.0 预览版**：CHRS OAuth 登录 + 11 个圈子 / 849 位角色（全部带角色卡）+ 角色卡库与总管理员审核 + 两套聊天 UI 风格（Momotalk / Altalk）即时切换 + 群聊（可增删成员）+ AI 私聊（支持 Agnes 海外源 / 国内源分别配置）+ 对话视频生成（可选头尾与 UI 风格）+ **好友（跨账户私信 + 关注 / 粉丝）** + **空间（发布图文内容、从对话选段发布）** + 本地 Go 编写的 OpenAI 兼容代理，桌面端使用 **MyGo** 框架，并提供 Windows 安装包。
 
 ![群聊与左上角导航](docs/screenshots/nav-groups.png)
 
@@ -21,7 +21,7 @@
 
 从 [GitHub Releases](https://github.com/CHR-Mxxx/Altalk/releases) 下载：
 
-- `altalk-setup-0.7.1-amd64.exe`：Windows x64 安装版。
+- `altalk-setup-0.8.0-amd64.exe`：Windows x64 安装版。
 
 桌面版已从 Electron 改为 **MyGo**（Go + 系统 WebView2）框架，并内置 Altalk 静态服务（`127.0.0.1:5180`，前端资源嵌入可执行文件）和用 Go 重写的 AI 代理 / 录像保存服务（`127.0.0.1:5190`），不需要再手动执行 `python -m http.server` 或 `go run ./cmd/altalk-server`。**CHRS 登录仍然需要本机可访问 CHRS 服务**（默认 `http://127.0.0.1:5173` 前端、`http://127.0.0.1:5050/api` 后端）；如果 CHRS 部署在别处，可以手动创建 `%APPDATA%\Altalk\altalk.config.json` 配置：
 
@@ -42,7 +42,7 @@ go run .                      # 直接以桌面窗口运行（开发）
 go tool mygo build            # 生成 Windows 可执行文件与安装包到 dist/windows-amd64/
 ```
 
-`go tool mygo` 已在 `go.mod` 的 tool 依赖中声明，首次运行会自动下载。产物为 `dist/windows-amd64/Altalk.exe` 与 `dist/windows-amd64/altalk-setup-0.7.1-amd64.exe`。
+`go tool mygo` 已在 `go.mod` 的 tool 依赖中声明，首次运行会自动下载。产物为 `dist/windows-amd64/Altalk.exe` 与 `dist/windows-amd64/altalk-setup-0.8.0-amd64.exe`。
 
 ![MyGo 桌面版](docs/screenshots/desktop-mygo.png)
 
@@ -195,6 +195,36 @@ python -m http.server 5180 --bind 127.0.0.1
 
 ![敬请期待角色](docs/screenshots/coming-soon.png)
 
+### 好友（跨账户私信 + 关注 / 粉丝）
+
+- 左侧边栏 / 移动端底栏新增「好友」入口。好友、关注、私信都保存在 CHRS 后端 MySQL，需要 CHRS 后端运行并已用 CHRS 账号登录。
+- **搜索用户**：按昵称 / UUID / 邮箱搜索 CHRS 用户（最多 30 个），发送好友申请；对方在好友页同意或拒绝，也可以删除好友。若双方互相申请，会自动成为好友。
+- **关注 / 粉丝**：可以关注 / 取消关注其他用户，好友页顶部和「我」页面会显示好友数、粉丝数和空间内容数。
+- **好友私信**：和好友一对一聊天（文字消息，Enter 发送，Shift+Enter 换行），显示未读数和最后一条消息；每 15 秒轮询，进入好友 / 空间页时会立即刷新。
+- 接口与数据表见 [docs/social.md](docs/social.md)。
+
+![好友页](docs/screenshots/friends.png)
+
+![好友私信](docs/screenshots/friends-chat.png)
+
+![移动端好友页](docs/screenshots/mobile-friends.png)
+
+### 空间（图文内容社区）
+
+- 左侧边栏 / 移动端底栏新增「空间」入口：展示所有用户发布的图文内容（封面、标题、摘要、作者），支持按内容或作者搜索、刷新，每 15 秒轮询更新。
+- **发布内容**：点击「发布」可填写标题、正文、来源备注，并上传封面（PNG / JPEG / WebP，前端会压缩后以 dataURL 存储）；卡片列表直接显示封面和摘要，点击打开阅读全文。
+- **从对话选段发布**：发布窗口里可以选择本地已经存在的对话，勾选其中几条消息作为「选段」插入正文；任意本地消息右上角也有「发布到空间」按钮，一键打开发布窗口并预填该消息内容。
+- 作者可以删除自己发布的内容；别人发布的文章只能阅读。
+- 接口与数据表见 [docs/social.md](docs/social.md)，部署配置见 [docs/deploy.md](docs/deploy.md)。
+
+![空间](docs/screenshots/space.png)
+
+![空间阅读页](docs/screenshots/space-reader.png)
+
+![发布空间内容](docs/screenshots/publish-modal.png)
+
+![移动端空间](docs/screenshots/mobile-space.png)
+
 ### 数据
 
 11 个圈子 / 849 位角色（433 位可 AI，416 位标「敬请期待」）：
@@ -286,6 +316,8 @@ server/
   server.go           # 本地 OpenAI 兼容代理 + 录像落盘（Go）
   config.example.json # 配置模板（复制为 config.json 再填 key）
 docs/
+  deploy.md          # 部署、端口、环境变量与接口配置清单
+  social.md          # 好友 / 关注 / 私信 / 空间接口与数据表
   chrs-oauth.md
   cards.md           # 角色卡结构、权限与审核流程
   ai-chat.md

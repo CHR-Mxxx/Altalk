@@ -23,7 +23,7 @@ import (
 	"github.com/egoist/mygo"
 )
 
-const appVersion = "0.7.1"
+const appVersion = "0.8.0"
 
 //go:embed server/config.example.json
 var exampleProxyConfig []byte
