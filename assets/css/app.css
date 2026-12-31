@@ -7579,6 +7579,11 @@ body[data-ui='altalk'] .space-article {
   border-color: var(--line);
   box-shadow: 0 8px 30px rgba(120, 86, 48, 0.08);
 }
+body[data-ui='altalk'] .space-fanwork {
+  background: #fffdf9;
+  border-color: var(--line);
+  box-shadow: 0 8px 30px rgba(120, 86, 48, 0.08);
+}
 body[data-ui='altalk'] .space-article-cover {
   background: #f6efe3;
 }
@@ -7735,9 +7740,14 @@ body[data-ui='altalk'] .space-reader-actions .icon-btn {
   height: auto;
 }
 .space-fanwork {
-  margin-top: 22px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
+  max-width: 720px;
+  margin: 16px auto 0;
+  padding: 20px 26px 24px;
+  background: #fff;
+  border: 1px solid #eef1f5;
+  border-radius: 20px;
+  box-shadow: 0 8px 30px rgba(20, 32, 60, 0.05);
+  box-sizing: border-box;
 }
 .space-fanwork-head {
   display: flex;
@@ -7803,5 +7813,9 @@ body[data-ui='altalk'] .space-fanwork-scroll {
   }
   .space-fanwork-scroll {
     max-height: 400px;
+  }
+  .space-fanwork {
+    padding: 16px 14px 18px;
+    border-radius: 16px;
   }
 }

@@ -249,7 +249,9 @@
       sourceNote: '',
       pickerOpen: false,
       pickerSessionId: null,
+      pickerIds: [],
       attachSessionId: '',
+      attachIds: [],
       busy: false,
       error: ''
     }
@@ -834,7 +836,7 @@
       <button class="settings-row" data-action="about">
         <span class="settings-icon">${icon('i-info')}</span>
         <span class="settings-label">关于 Altalk</span>
-        <span class="settings-value">0.9.2</span>
+        <span class="settings-value">0.9.3</span>
         ${icon('i-chevron', 'chev')}
       </button>
       <button class="settings-row danger" data-action="reset">
@@ -1373,8 +1375,8 @@
           </div>
           ${post.source_note ? `<div class="space-source">${icon('i-quote')}<span>${esc(post.source_note)}</span></div>` : ''}
           <div class="space-body">${paragraphs || '<p></p>'}</div>
-          ${attachmentHTML}
         </article>
+        ${attachmentHTML}
       </div>
     </div>`;
   }
@@ -1389,6 +1391,7 @@
       pickerSessionId: state.activeId || (state.sessions[0] && state.sessions[0].id) || null,
       pickerIds: [],
       attachSessionId: '',
+      attachIds: [],
       busy: false,
       error: ''
     };
@@ -1402,6 +1405,8 @@
       if (seed.sourceNote) p.sourceNote = seed.sourceNote;
       if (seed.attachSessionId && state.sessions.some((s) => s.id === seed.attachSessionId)) {
         p.attachSessionId = seed.attachSessionId;
+        p.pickerSessionId = seed.attachSessionId;
+        if (Array.isArray(seed.attachIds)) p.attachIds = seed.attachIds.map(String);
       }
     }
     state.publish = p;
@@ -1419,15 +1424,16 @@
     if (!sessions.length) return '<div class="publish-picker"><div class="publish-hint">还没有本地对话，先在群聊里写一些内容再来选段。</div></div>';
     if (!sessions.some((s) => s.id === p.pickerSessionId)) p.pickerSessionId = sessions[0].id;
     const s = sessions.find((x) => x.id === p.pickerSessionId) || sessions[0];
-    const picked = new Set(p.pickerIds);
+    const picked = new Set(p.pickerSessionId === p.attachSessionId && p.pickerIds.length ? p.pickerIds : p.pickerSessionId === p.attachSessionId ? p.attachIds : p.pickerIds);
     const rows = (s.messages || [])
-      .filter((m) => m.kind !== 'image' && m.kind !== 'sticker')
+      .filter((m) => m.kind !== 'image' && m.kind !== 'sticker' && !isSystemNotice(m))
       .map((m) => ({ m, text: publishTextOf(m).trim() }))
       .filter((x) => x.text);
     const options = sessions
       .map((x) => `<option value="${esc(x.id)}" ${x.id === s.id ? 'selected' : ''}>${esc(x.title || '未命名对话')}</option>`)
       .join('');
     return `<div class="publish-picker">
+      <div class="publish-hint">勾选的对话片段会画进下方的「二创附件」预览，不会写入正文。</div>
       <label class="publish-field compact"><span>选择本地对话</span><select id="postPickSession" class="settings-input">${options}</select></label>
       <div class="publish-pick-list">
         ${
@@ -1446,7 +1452,7 @@
             : '<div class="publish-hint">这段对话里还没有可发布的文字内容。</div>'
         }
       </div>
-      <div class="publish-pick-actions"><span class="publish-hint" id="publishPickCount">已选 ${p.pickerIds.length} 段</span><button type="button" class="publish-insert" data-action="publish-insert">插入正文</button></div>
+      <div class="publish-pick-actions"><span class="publish-hint" id="publishPickCount">已选 ${picked.size} 段</span><button type="button" class="publish-insert" data-action="publish-apply-attach">设为二创附件</button></div>
     </div>`;
   }
 
@@ -1475,7 +1481,7 @@
             </div>
           </div>
           <label class="publish-field"><span>来源备注（可选）</span><input id="postSourceNote" type="text" maxlength="200" value="${esc(p.sourceNote)}" placeholder="例如：来自群聊「往生堂今天也很忙」" autocomplete="off"></label>
-          <button type="button" class="publish-pick-toggle" data-action="publish-picker-toggle">${icon('i-chat')}<span>从我的对话选段</span>${icon('i-chevron')}</button>
+          <button type="button" class="publish-pick-toggle" data-action="publish-picker-toggle">${icon('i-chat')}<span>从对话选择二创附件片段</span>${icon('i-chevron')}</button>
           ${p.pickerOpen ? publishPickerHTML() : ''}
           ${publishAttachmentFieldHTML()}
           ${p.error ? `<div class="publish-error">${esc(p.error)}</div>` : ''}
@@ -1488,30 +1494,27 @@
     </div>`;
   }
 
-  function insertPickedToPublish() {
+  function applyPickedAttachment() {
     const p = state.publish;
     const s = state.sessions.find((x) => x.id === p.pickerSessionId);
     if (!s) return;
     const picked = new Set(p.pickerIds);
-    const texts = (s.messages || [])
-      .filter((m) => picked.has(String(m.id)))
-      .map(publishTextOf)
-      .filter(Boolean);
-    if (!texts.length) {
-      toast('先勾选要发布的段落');
+    const hasText = (s.messages || []).some(
+      (m) => picked.has(String(m.id)) && m.kind !== 'image' && m.kind !== 'sticker' && !isSystemNotice(m) && publishTextOf(m).trim()
+    );
+    if (!hasText) {
+      toast('先勾选要作为附件的对话片段');
       return;
     }
-    p.body = (p.body.trim() ? p.body.trim() + '\n\n' : '') + texts.join('\n\n');
-    if (!p.sourceNote.trim()) p.sourceNote = '来自对话「' + (s.title || '未命名对话') + '」';
+    p.attachSessionId = s.id;
+    p.attachIds = (s.messages || []).filter((m) => picked.has(String(m.id))).map((m) => String(m.id));
     p.pickerOpen = false;
     p.pickerIds = [];
+    p.error = '';
     renderOverlay();
     window.setTimeout(() => {
-      const ta = $('#postBody');
-      if (ta) {
-        ta.focus();
-        ta.scrollTop = ta.scrollHeight;
-      }
+      const attach = document.querySelector('.publish-attach');
+      if (attach && attach.scrollIntoView) attach.scrollIntoView({ block: 'nearest' });
     }, 30);
   }
 
@@ -1566,10 +1569,12 @@
     return { type: 'fanwork', title: String(att.title || '未命名二创'), messages };
   }
 
-  function fanworkAttachmentOfSession(s) {
+  function fanworkAttachmentOfSession(s, ids) {
     if (!s) return null;
+    const pickedIds = Array.isArray(ids) && ids.length ? new Set(ids.map(String)) : null;
     const messages = [];
     for (const m of visibleMessagesOf(s)) {
+      if (pickedIds && !pickedIds.has(String(m.id))) continue;
       if (m.kind === 'image' || m.kind === 'sticker') continue;
       if (isSystemNotice(m)) continue;
       const text = publishTextOf(m).trim();
@@ -1795,7 +1800,7 @@
     const canvas = $('#publishAttachCanvas');
     if (!canvas) return;
     const session = state.sessions.find((s) => s.id === state.publish.attachSessionId);
-    const att = fanworkAttachmentOfSession(session);
+    const att = fanworkAttachmentOfSession(session, state.publish.attachIds);
     if (att) paintFanworkCanvas(canvas, att).catch(() => {});
   }
 
@@ -1823,19 +1828,24 @@
       .join('');
     let preview;
     if (current) {
-      const att = fanworkAttachmentOfSession(current);
+      const att = fanworkAttachmentOfSession(current, p.attachIds);
+      const pickedCount = p.attachIds.length;
+      const totalText = visibleMessagesOf(current).filter(
+        (m) => m.kind !== 'image' && m.kind !== 'sticker' && !isSystemNotice(m) && publishTextOf(m).trim()
+      ).length;
       preview = att
         ? `<div class="publish-attach-preview"><canvas id="publishAttachCanvas" class="fanwork-canvas" aria-label="二创预览"></canvas></div>
            <div class="publish-attach-foot"><span>画布预览：${att.messages.length} 条消息${
-             visibleMessagesOf(current).length > FANWORK_MAX_MESSAGES ? `（完整对话超过 ${FANWORK_MAX_MESSAGES} 条，只发布前 ${FANWORK_MAX_MESSAGES} 条文字）` : ''
+             pickedCount ? `（已选 ${att.messages.length} / ${totalText} 段）` : ''
+           }${!pickedCount && totalText > FANWORK_MAX_MESSAGES ? `（对话超过 ${FANWORK_MAX_MESSAGES} 条，只发布前 ${FANWORK_MAX_MESSAGES} 条文字）` : ''
            }</span><button type="button" class="publish-remove-attach" data-action="publish-remove-attach">移除附件</button></div>`
-        : `<div class="publish-attach-empty">这段对话还没有可预览的文字内容。</div>`;
+        : `<div class="publish-attach-empty">这段对话里勾选的片段没有可预览的文字内容。</div>`;
     } else {
       preview = `<div class="publish-attach-empty">选择一段本地对话后，下面会显示 canvas 二创预览。</div>`;
     }
     return `<div class="publish-attach">
       <div class="publish-attach-head">
-        <div class="publish-attach-heading"><span class="publish-attach-title">二创附件（可选）</span><span class="publish-hint">把一段本地对话做成画布预览，一起发到空间</span></div>
+        <div class="publish-attach-heading"><span class="publish-attach-title">二创附件（可选）</span><span class="publish-hint">把对话画成 canvas 附件，和正文一起发到空间，不会写入正文</span></div>
         <select id="postAttachSession" class="settings-input" aria-label="选择二创附件">${options}</select>
       </div>
       ${preview}
@@ -1865,7 +1875,7 @@
       return;
     }
     const attachSession = p.attachSessionId ? state.sessions.find((s) => s.id === p.attachSessionId) : null;
-    const attachment = p.attachSessionId ? fanworkAttachmentOfSession(attachSession) : null;
+    const attachment = p.attachSessionId ? fanworkAttachmentOfSession(attachSession, p.attachIds) : null;
     if (p.attachSessionId && !attachment) {
       p.error = '所选的二创对话里没有可发布的文字内容。';
       renderOverlay();
@@ -1915,14 +1925,14 @@
     const m = (s.messages || []).find((x) => String(x.id) === String(msgId));
     if (!m) return;
     const text = publishTextOf(m).trim();
-    if (!text) {
+    if (!text || isSystemNotice(m)) {
       toast('这条消息没有可发布的文字');
       return;
     }
     openPublishModal({
-      body: text,
       sourceNote: `来自${isGroup(s) ? '群聊' : 'AI 私聊'}「${s.title}」`,
-      attachSessionId: s.id
+      attachSessionId: s.id,
+      attachIds: [String(m.id)]
     });
   }
 
@@ -2257,13 +2267,19 @@
         return true;
       case 'publish-picker-toggle':
         state.publish.pickerOpen = !state.publish.pickerOpen;
-        if (state.publish.pickerOpen && !state.publish.pickerSessionId) {
-          state.publish.pickerSessionId = state.activeId || (state.sessions[0] && state.sessions[0].id) || null;
+        if (state.publish.pickerOpen) {
+          if (!state.publish.pickerSessionId) {
+            state.publish.pickerSessionId = state.publish.attachSessionId || state.activeId || (state.sessions[0] && state.sessions[0].id) || null;
+          }
+          state.publish.pickerIds =
+            state.publish.pickerSessionId === state.publish.attachSessionId && state.publish.attachIds.length
+              ? state.publish.attachIds.slice()
+              : [];
         }
         renderOverlay();
         return true;
-      case 'publish-insert':
-        insertPickedToPublish();
+      case 'publish-apply-attach':
+        applyPickedAttachment();
         return true;
       case 'publish-submit':
         submitPublish();
@@ -2274,6 +2290,8 @@
         return true;
       case 'publish-remove-attach':
         state.publish.attachSessionId = '';
+        state.publish.attachIds = [];
+        state.publish.pickerIds = [];
         renderOverlay();
         return true;
       case 'open-post':
@@ -2572,7 +2590,7 @@
     const narrationMsg = isNarration(m);
     const noticeMsg = isSystemNotice(m);
     const editable = m.kind !== 'sticker' && m.kind !== 'image' && m.kind !== 'system';
-    const shareable = !m.roleNotice && m.kind !== 'sticker' && m.kind !== 'image' && String(publishTextOf(m) || '').trim();
+    const shareable = !m.roleNotice && !isSystemNotice(m) && m.kind !== 'sticker' && m.kind !== 'image' && String(publishTextOf(m) || '').trim();
     return `<div class="msg-actions">
       ${shareable ? `<button class="msg-share" data-action="share-to-space" data-id="${esc(m.id)}" title="发布到空间" aria-label="发布到空间">${icon('i-spark')}</button>` : ''}
       ${editable ? `<button class="msg-edit" data-action="edit-msg" data-id="${esc(m.id)}" title="修改这段文字" aria-label="修改文字">${icon('i-edit')}</button>` : ''}
@@ -6232,13 +6250,13 @@
           <div class="modal-head">
             <div>
               <div class="modal-title">关于 Altalk</div>
-              <div class="modal-sub">Preview 0.9.2</div>
+              <div class="modal-sub">Preview 0.9.3</div>
             </div>
             <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
           </div>
           <div class="modal-body about-body">
             <p>Altalk 是一个多作品角色聊天与剧情创作工具。先选角色，再写对话，最后导出成可以分享的图或视频。</p>
-            <p>当前版本是 <b>0.9.2 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
+            <p>当前版本是 <b>0.9.3 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
             <ul class="about-list">
               ${GAMES.map((g) => `<li style="--gc:${g.color}"><span class="swatch"></span>${esc(g.name)}<b>${esc(g.source)}</b></li>`).join('')}
             </ul>
@@ -6353,7 +6371,7 @@
         <p><b>M3 · 可动</b>：时间轴播放器、视频 / GIF 导出、BGM 与音效。</p>
         <p><b>M4 · 可扩展</b>：AI 剧本工坊、更多游戏数据包、桌面与移动端打包。</p>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Preview 0.9.2 · 仅本地保存</div>
+      <div class="version-row"><span class="version-dot"></span>Preview 0.9.3 · 仅本地保存</div>
     </div></div>`;
   }
 
@@ -6386,7 +6404,7 @@
       <div class="about-block">
         <p>立绘与角色数据来自公开资料站：Kivo / BlueArcbox（蔚蓝档案）、Enka Network（原神）、StarRailRes（星穹铁道）、Atlas Academy（FGO）、Aceship（明日方舟）、AniList / Kitsu（Vocaloid 与番剧）、SEGA 官方素材（PJSK）、mc-heads / Minotar（MC）。</p>
         <p>角色形象、名称与相关设定版权归各作品及权利方所有。Altalk 是非官方同人工具，仅供学习交流，禁止商业使用。</p>
-        <p>当前是 <b>0.9.2 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
+        <p>当前是 <b>0.9.3 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
       </div>
       <div class="pill-row">
         <span class="pill">Vanilla JS</span>
@@ -6394,7 +6412,7 @@
         <span class="pill">Local-first</span>
         <span class="pill">Blueaka</span>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.9.2 · 2026.12</div>
+      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.9.3 · 2026.12</div>
     </div></div>`;
   }
 
@@ -6530,7 +6548,7 @@
             </div>
             <div class="auth-quote">「老师，今天也一起偷懒吧。」<span>— 星野 · 阿拜多斯</span></div>
           </div>
-          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.9.2</span></div>
+          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.9.3</span></div>
         </aside>
 
         <main class="auth-panel">
@@ -7747,12 +7765,18 @@
       }
       if (t.id === 'postPickSession') {
         state.publish.pickerSessionId = t.value;
-        state.publish.pickerIds = [];
+        state.publish.pickerIds =
+          t.value === state.publish.attachSessionId && state.publish.attachIds.length
+            ? state.publish.attachIds.slice()
+            : [];
         renderOverlay();
         return;
       }
       if (t.id === 'postAttachSession') {
         state.publish.attachSessionId = t.value;
+        state.publish.attachIds = [];
+        state.publish.pickerSessionId = t.value || state.publish.pickerSessionId;
+        state.publish.pickerIds = [];
         renderOverlay();
         window.setTimeout(() => {
           const bodyEl = document.querySelector('.publish-body');
