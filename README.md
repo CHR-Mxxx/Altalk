@@ -1,7 +1,7 @@
 # Altalk · 多游戏角色聊天与剧情创作工具
 
 > 把不同作品里的角色放进同一个聊天壳里。群聊手动写台词，私聊让 DeepSeek / Agnes 等模型用角色口吻回复。   
-> 当前是 **0.9.3 预览版**：CHRS OAuth 登录 + 11 个圈子 / 849 位角色（全部带角色卡）+ 角色卡库与总管理员审核 + 两套聊天 UI 风格（Momotalk / Altalk）即时切换 + 群聊（可增删成员）+ AI 私聊（支持 Agnes 海外源 / 国内源分别配置）+ 对话视频生成（可选头尾与 UI 风格）+ **好友（跨账户私信 + 关注 / 粉丝，2 秒热更新）** + **空间（发布图文内容、从对话选段作为 canvas 二创附件，8 秒热更新）** + **Altalk 暖色外壳统一** + **紫色 / 橙色 Contributor 徽章与站长授予 Altalk 管理员** + 本地 Go 编写的 OpenAI 兼容代理，桌面端使用 **MyGo** 框架，并提供 Windows 安装包。
+> 当前是 **0.9.4 预览版**：CHRS OAuth 登录 + 11 个圈子 / 849 位角色（全部带角色卡）+ 角色卡库与总管理员审核 + 两套聊天 UI 风格（Momotalk / Altalk）即时切换 + 群聊（可增删成员）+ AI 私聊（支持 Agnes 海外源 / 国内源分别配置）+ 对话视频生成（可选头尾与 UI 风格）+ **好友（跨账户私信 + 关注 / 粉丝，2 秒热更新）** + **空间（发布图文内容、从对话选段作为 canvas 二创附件，8 秒热更新）** + **Altalk 暖色外壳统一** + **紫色 / 橙色 Contributor 徽章与站长授予 Altalk 管理员** + 本地 Go 编写的 OpenAI 兼容代理，桌面端使用 **MyGo** 框架，并提供 Windows 安装包。
 
 ![群聊与左上角导航](docs/screenshots/nav-groups.png)
 
@@ -21,7 +21,7 @@
 
 从 [GitHub Releases](https://github.com/CHR-Mxxx/Altalk/releases) 下载：
 
-- `altalk-setup-0.9.3-amd64.exe`：Windows x64 安装版。
+- `altalk-setup-0.9.4-amd64.exe`：Windows x64 安装版。
 
 桌面版已从 Electron 改为 **MyGo**（Go + 系统 WebView2）框架，并内置 Altalk 静态服务（`127.0.0.1:5180`，前端资源嵌入可执行文件）和用 Go 重写的 AI 代理 / 录像保存服务（`127.0.0.1:5190`），不需要再手动执行 `python -m http.server` 或 `go run ./cmd/altalk-server`。**CHRS 登录仍然需要本机可访问 CHRS 服务**（默认 `http://127.0.0.1:5173` 前端、`http://127.0.0.1:5050/api` 后端）；如果 CHRS 部署在别处，可以手动创建 `%APPDATA%\Altalk\altalk.config.json` 配置：
 
@@ -42,7 +42,7 @@ go run .                      # 直接以桌面窗口运行（开发）
 go tool mygo build            # 生成 Windows 可执行文件与安装包到 dist/windows-amd64/
 ```
 
-`go tool mygo` 已在 `go.mod` 的 tool 依赖中声明，首次运行会自动下载。产物为 `dist/windows-amd64/Altalk.exe` 与 `dist/windows-amd64/altalk-setup-0.9.3-amd64.exe`。
+`go tool mygo` 已在 `go.mod` 的 tool 依赖中声明，首次运行会自动下载。产物为 `dist/windows-amd64/Altalk.exe` 与 `dist/windows-amd64/altalk-setup-0.9.4-amd64.exe`。
 
 ![MyGo 桌面版](docs/screenshots/desktop-mygo.png)
 

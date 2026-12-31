@@ -836,7 +836,7 @@
       <button class="settings-row" data-action="about">
         <span class="settings-icon">${icon('i-info')}</span>
         <span class="settings-label">关于 Altalk</span>
-        <span class="settings-value">0.9.3</span>
+        <span class="settings-value">0.9.4</span>
         ${icon('i-chevron', 'chev')}
       </button>
       <button class="settings-row danger" data-action="reset">
@@ -1556,9 +1556,8 @@
 
   /* ---------------- 空间二创附件（本地对话快照 + canvas 预览） ---------------- */
   const FANWORK_MAX_MESSAGES = 80;
-  const FANWORK_PREVIEW_MESSAGES = 36;
-  const FANWORK_PREVIEW_CHARS = 260;
   const FANWORK_FONT = '"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", sans-serif';
+  const FANWORK_MAX_CANVAS_HEIGHT = 30000;
   const fanworkImageCache = new Map();
 
   function attachmentOfPost(post) {
@@ -1661,13 +1660,12 @@
     const W = 720;
     const PAD = 28;
     const SCALE = 2;
-    const msgs = attachment.messages.slice(0, FANWORK_PREVIEW_MESSAGES);
-    const totalMsgs = attachment.messages.length;
+    const msgs = attachment.messages;
+    const totalMsgs = msgs.length;
     const measureCanvas = document.createElement('canvas');
     const mctx = measureCanvas.getContext('2d');
     const measured = msgs.map((row) => {
-      const raw = Array.from(String(row.text || ''));
-      const text = raw.slice(0, FANWORK_PREVIEW_CHARS).join('') + (raw.length > FANWORK_PREVIEW_CHARS ? '…' : '');
+      const text = String(row.text || '');
       if (row.kind === 'narration' || row.kind === 'notice') {
         mctx.font = `400 19px ${FANWORK_FONT}`;
         const lines = wrapFanworkText(mctx, text, 520);
@@ -1681,17 +1679,19 @@
       const rowH = Math.max(42, (row.from === 'me' ? 0 : 22) + bubbleH);
       return { kind: 'bubble', lines, text, bubbleW, bubbleH, rowH };
     });
-    const headerH = 124;
+    mctx.font = `700 26px ${FANWORK_FONT}`;
+    const titleLines = wrapFanworkText(mctx, attachment.title || '未命名二创', W - PAD * 2);
+    const headerH = 124 + Math.max(0, titleLines.length - 1) * 34;
     let totalH = headerH;
     for (const r of measured) totalH += r.kind === 'narration' ? r.h + 18 : r.rowH + 16;
-    const truncated = totalMsgs > msgs.length;
-    totalH += (truncated ? 46 : 34) + 12;
+    totalH += 46 + 12;
+    const scale = Math.min(SCALE, Math.max(0.25, FANWORK_MAX_CANVAS_HEIGHT / totalH));
     const images = await Promise.all(msgs.map((row) => loadFanworkImage(fanworkAvatarSource(row))));
     if (canvas.dataset.paintToken !== token) return;
-    canvas.width = W * SCALE;
-    canvas.height = Math.ceil(totalH * SCALE);
+    canvas.width = Math.ceil(W * scale);
+    canvas.height = Math.ceil(totalH * scale);
     const ctx = canvas.getContext('2d');
-    ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
     const bg = ctx.createLinearGradient(0, 0, W, totalH);
     bg.addColorStop(0, '#f8f1e5');
     bg.addColorStop(1, '#efe1ce');
@@ -1711,15 +1711,16 @@
     ctx.fillText(pillText, PAD + 12, 27);
     ctx.font = `700 26px ${FANWORK_FONT}`;
     ctx.fillStyle = '#2f2b26';
-    ctx.fillText(excerptText(attachment.title || '未命名二创', 24), PAD, 60);
+    titleLines.forEach((line, i) => ctx.fillText(line, PAD, 60 + i * 34));
+    const metaY = 60 + titleLines.length * 34 + 4;
     ctx.font = `400 14px ${FANWORK_FONT}`;
     ctx.fillStyle = '#8b7e6e';
-    ctx.fillText(`Altalk 二创 · ${totalMsgs} 条消息`, PAD, 98);
+    ctx.fillText(`Altalk 二创 · ${totalMsgs} 条消息`, PAD, metaY);
     ctx.strokeStyle = '#e5d6c0';
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(PAD, 114);
-    ctx.lineTo(W - PAD, 114);
+    ctx.moveTo(PAD, metaY + 16);
+    ctx.lineTo(W - PAD, metaY + 16);
     ctx.stroke();
 
     let y = headerH;
@@ -1792,7 +1793,7 @@
     ctx.font = `400 14px ${FANWORK_FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.fillText(truncated ? `还有 ${totalMsgs - msgs.length} 条消息未在预览中显示` : '— Altalk 二创 —', W / 2, y);
+    ctx.fillText('— Altalk 二创 —', W / 2, y);
     ctx.textAlign = 'left';
   }
 
@@ -6250,13 +6251,13 @@
           <div class="modal-head">
             <div>
               <div class="modal-title">关于 Altalk</div>
-              <div class="modal-sub">Preview 0.9.3</div>
+              <div class="modal-sub">Preview 0.9.4</div>
             </div>
             <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
           </div>
           <div class="modal-body about-body">
             <p>Altalk 是一个多作品角色聊天与剧情创作工具。先选角色，再写对话，最后导出成可以分享的图或视频。</p>
-            <p>当前版本是 <b>0.9.3 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
+            <p>当前版本是 <b>0.9.4 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
             <ul class="about-list">
               ${GAMES.map((g) => `<li style="--gc:${g.color}"><span class="swatch"></span>${esc(g.name)}<b>${esc(g.source)}</b></li>`).join('')}
             </ul>
@@ -6371,7 +6372,7 @@
         <p><b>M3 · 可动</b>：时间轴播放器、视频 / GIF 导出、BGM 与音效。</p>
         <p><b>M4 · 可扩展</b>：AI 剧本工坊、更多游戏数据包、桌面与移动端打包。</p>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Preview 0.9.3 · 仅本地保存</div>
+      <div class="version-row"><span class="version-dot"></span>Preview 0.9.4 · 仅本地保存</div>
     </div></div>`;
   }
 
@@ -6404,7 +6405,7 @@
       <div class="about-block">
         <p>立绘与角色数据来自公开资料站：Kivo / BlueArcbox（蔚蓝档案）、Enka Network（原神）、StarRailRes（星穹铁道）、Atlas Academy（FGO）、Aceship（明日方舟）、AniList / Kitsu（Vocaloid 与番剧）、SEGA 官方素材（PJSK）、mc-heads / Minotar（MC）。</p>
         <p>角色形象、名称与相关设定版权归各作品及权利方所有。Altalk 是非官方同人工具，仅供学习交流，禁止商业使用。</p>
-        <p>当前是 <b>0.9.3 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
+        <p>当前是 <b>0.9.4 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
       </div>
       <div class="pill-row">
         <span class="pill">Vanilla JS</span>
@@ -6412,7 +6413,7 @@
         <span class="pill">Local-first</span>
         <span class="pill">Blueaka</span>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.9.3 · 2026.12</div>
+      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.9.4 · 2026.12</div>
     </div></div>`;
   }
 
@@ -6548,7 +6549,7 @@
             </div>
             <div class="auth-quote">「老师，今天也一起偷懒吧。」<span>— 星野 · 阿拜多斯</span></div>
           </div>
-          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.9.3</span></div>
+          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.9.4</span></div>
         </aside>
 
         <main class="auth-panel">
