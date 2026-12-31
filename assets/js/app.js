@@ -833,7 +833,7 @@
       <button class="settings-row" data-action="about">
         <span class="settings-icon">${icon('i-info')}</span>
         <span class="settings-label">关于 Altalk</span>
-        <span class="settings-value">0.9.0</span>
+        <span class="settings-value">0.9.1</span>
         ${icon('i-chevron', 'chev')}
       </button>
       <button class="settings-row danger" data-action="reset">
@@ -2745,11 +2745,19 @@
   }
 
   /* ---------------- AI private chat ---------------- */
+  function isMinecraftYoutuber(c) {
+    // 36 个 Minecraft 角色里，24 位 YouTuber 没有 section，12 位模组生物/人带 section='模组生物/人'
+    return !!(c && c.game === 'mc' && !c.section);
+  }
+
   function buildSystemPrompt(c) {
     const g = gameOf(c);
     let prompt = `你在 Altalk 里扮演《${c.section || g.name}》的角色「${c.name}」。角色资料：${c.tag}。请始终用第一人称、符合角色性格和说话习惯地回复，像即时聊天一样自然简短（通常 1-3 句），不要使用 Markdown，不要解释你是 AI，也不要复述用户的整句话。`;
     const cardText = buildCardPrompt(cardFor(c.id));
     if (cardText) prompt += '\n\n' + cardText;
+    if (isMinecraftYoutuber(c)) {
+      prompt += '\n\n【语言要求】请始终只用英文（English）回复，不要出现任何中文。无论用户用中文还是英文提问、无论角色卡资料是中文，都要用自然的英文表达；角色卡里的中文保留语句请先翻译成英文再自然使用。';
+    }
     return prompt;
   }
 
@@ -5898,13 +5906,13 @@
           <div class="modal-head">
             <div>
               <div class="modal-title">关于 Altalk</div>
-              <div class="modal-sub">Preview 0.9.0</div>
+              <div class="modal-sub">Preview 0.9.1</div>
             </div>
             <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
           </div>
           <div class="modal-body about-body">
             <p>Altalk 是一个多作品角色聊天与剧情创作工具。先选角色，再写对话，最后导出成可以分享的图或视频。</p>
-            <p>当前版本是 <b>0.9.0 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
+            <p>当前版本是 <b>0.9.1 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
             <ul class="about-list">
               ${GAMES.map((g) => `<li style="--gc:${g.color}"><span class="swatch"></span>${esc(g.name)}<b>${esc(g.source)}</b></li>`).join('')}
             </ul>
@@ -6019,7 +6027,7 @@
         <p><b>M3 · 可动</b>：时间轴播放器、视频 / GIF 导出、BGM 与音效。</p>
         <p><b>M4 · 可扩展</b>：AI 剧本工坊、更多游戏数据包、桌面与移动端打包。</p>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Preview 0.9.0 · 仅本地保存</div>
+      <div class="version-row"><span class="version-dot"></span>Preview 0.9.1 · 仅本地保存</div>
     </div></div>`;
   }
 
@@ -6052,7 +6060,7 @@
       <div class="about-block">
         <p>立绘与角色数据来自公开资料站：Kivo / BlueArcbox（蔚蓝档案）、Enka Network（原神）、StarRailRes（星穹铁道）、Atlas Academy（FGO）、Aceship（明日方舟）、AniList / Kitsu（Vocaloid 与番剧）、SEGA 官方素材（PJSK）、mc-heads / Minotar（MC）。</p>
         <p>角色形象、名称与相关设定版权归各作品及权利方所有。Altalk 是非官方同人工具，仅供学习交流，禁止商业使用。</p>
-        <p>当前是 <b>0.9.0 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
+        <p>当前是 <b>0.9.1 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
       </div>
       <div class="pill-row">
         <span class="pill">Vanilla JS</span>
@@ -6060,7 +6068,7 @@
         <span class="pill">Local-first</span>
         <span class="pill">Blueaka</span>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.9.0 · 2026.12</div>
+      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.9.1 · 2026.12</div>
     </div></div>`;
   }
 
@@ -6196,7 +6204,7 @@
             </div>
             <div class="auth-quote">「老师，今天也一起偷懒吧。」<span>— 星野 · 阿拜多斯</span></div>
           </div>
-          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.9.0</span></div>
+          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.9.1</span></div>
         </aside>
 
         <main class="auth-panel">
