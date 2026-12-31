@@ -249,6 +249,7 @@
       sourceNote: '',
       pickerOpen: false,
       pickerSessionId: null,
+      attachSessionId: '',
       busy: false,
       error: ''
     }
@@ -833,7 +834,7 @@
       <button class="settings-row" data-action="about">
         <span class="settings-icon">${icon('i-info')}</span>
         <span class="settings-label">关于 Altalk</span>
-        <span class="settings-value">0.9.1</span>
+        <span class="settings-value">0.9.2</span>
         ${icon('i-chevron', 'chev')}
       </button>
       <button class="settings-row danger" data-action="reset">
@@ -1185,12 +1186,13 @@
     const cover = p.cover
       ? `<span class="space-cover"><img src="${esc(p.cover)}" alt="" loading="lazy"></span>`
       : `<span class="space-cover placeholder"><b>${esc((p.title || '空').slice(0, 1))}</b><span>Altalk Space</span></span>`;
+    const attachTag = attachmentOfPost(p) ? '<span class="tag-attach">含二创附件</span>' : '';
     return `<button class="space-card ${state.space.activePostId === p.id ? 'active' : ''}" data-action="open-post" data-id="${p.id}">
       ${cover}
       <span class="space-card-body">
         <span class="space-card-title">${esc(p.title || '无标题')}</span>
         <span class="space-card-excerpt">${esc(excerptText(p.body, 72))}</span>
-        <span class="space-card-meta">${socialUserAvatar(p.author, 'av-24')}<span class="space-author-name">${esc((p.author && p.author.name) || '未知作者')}</span>${socialBadgeHTML(p.author)}<span class="dotsep">·</span><span>${esc(formatSocialTime(p.created_at))}</span>${p.is_mine ? '<span class="tag-mine">我的</span>' : ''}</span>
+        <span class="space-card-meta">${socialUserAvatar(p.author, 'av-24')}<span class="space-author-name">${esc((p.author && p.author.name) || '未知作者')}</span>${socialBadgeHTML(p.author)}<span class="dotsep">·</span><span>${esc(formatSocialTime(p.created_at))}</span>${attachTag}${p.is_mine ? '<span class="tag-mine">我的</span>' : ''}</span>
       </span>
     </button>`;
   }
@@ -1212,7 +1214,9 @@
     const q = state.query.trim().toLowerCase();
     const posts = (state.space.posts || []).filter((p) => {
       if (!q) return true;
-      return [p.title, p.body, p.source_note, p.author && p.author.name].some((v) => String(v || '').toLowerCase().includes(q));
+      return [p.title, p.body, p.source_note, p.attachment && p.attachment.title, p.author && p.author.name].some((v) =>
+        String(v || '').toLowerCase().includes(q)
+      );
     });
     if (!posts.length) {
       scroller.innerHTML = emptyListHTML(
@@ -1342,6 +1346,13 @@
       .filter(Boolean)
       .map((x) => `<p>${esc(x).replace(/\n/g, '<br>')}</p>`)
       .join('');
+    const attachment = attachmentOfPost(post);
+    const attachmentHTML = attachment
+      ? `<div class="space-fanwork">
+          <div class="space-fanwork-head"><span class="space-fanwork-label">${icon('i-quote')}<span>二创附件</span></span><span class="space-fanwork-count">${attachment.messages.length} 条消息 · 可上下滚动预览</span></div>
+          <div class="space-fanwork-scroll"><canvas id="spaceAttachCanvas" class="fanwork-canvas" aria-label="二创附件预览"></canvas></div>
+        </div>`
+      : '';
     return `<div class="space-reader">
       <header class="space-reader-head">
         <button class="back-btn" data-action="back" aria-label="返回">${icon('i-back')}</button>
@@ -1362,6 +1373,7 @@
           </div>
           ${post.source_note ? `<div class="space-source">${icon('i-quote')}<span>${esc(post.source_note)}</span></div>` : ''}
           <div class="space-body">${paragraphs || '<p></p>'}</div>
+          ${attachmentHTML}
         </article>
       </div>
     </div>`;
@@ -1376,6 +1388,7 @@
       pickerOpen: false,
       pickerSessionId: state.activeId || (state.sessions[0] && state.sessions[0].id) || null,
       pickerIds: [],
+      attachSessionId: '',
       busy: false,
       error: ''
     };
@@ -1387,6 +1400,9 @@
       if (seed.title) p.title = seed.title;
       if (seed.body) p.body = seed.body;
       if (seed.sourceNote) p.sourceNote = seed.sourceNote;
+      if (seed.attachSessionId && state.sessions.some((s) => s.id === seed.attachSessionId)) {
+        p.attachSessionId = seed.attachSessionId;
+      }
     }
     state.publish = p;
     state.modal = 'publish';
@@ -1461,6 +1477,7 @@
           <label class="publish-field"><span>来源备注（可选）</span><input id="postSourceNote" type="text" maxlength="200" value="${esc(p.sourceNote)}" placeholder="例如：来自群聊「往生堂今天也很忙」" autocomplete="off"></label>
           <button type="button" class="publish-pick-toggle" data-action="publish-picker-toggle">${icon('i-chat')}<span>从我的对话选段</span>${icon('i-chevron')}</button>
           ${p.pickerOpen ? publishPickerHTML() : ''}
+          ${publishAttachmentFieldHTML()}
           ${p.error ? `<div class="publish-error">${esc(p.error)}</div>` : ''}
         </div>
         <div class="publish-actions">
@@ -1534,6 +1551,297 @@
     });
   }
 
+  /* ---------------- 空间二创附件（本地对话快照 + canvas 预览） ---------------- */
+  const FANWORK_MAX_MESSAGES = 80;
+  const FANWORK_PREVIEW_MESSAGES = 36;
+  const FANWORK_PREVIEW_CHARS = 260;
+  const FANWORK_FONT = '"Microsoft YaHei", "PingFang SC", "Noto Sans SC", "Segoe UI", sans-serif';
+  const fanworkImageCache = new Map();
+
+  function attachmentOfPost(post) {
+    const att = post && post.attachment;
+    if (!att || typeof att !== 'object' || att.type !== 'fanwork' || !Array.isArray(att.messages)) return null;
+    const messages = att.messages.filter((m) => m && typeof m.text === 'string' && m.text.trim());
+    if (!messages.length) return null;
+    return { type: 'fanwork', title: String(att.title || '未命名二创'), messages };
+  }
+
+  function fanworkAttachmentOfSession(s) {
+    if (!s) return null;
+    const messages = [];
+    for (const m of visibleMessagesOf(s)) {
+      if (m.kind === 'image' || m.kind === 'sticker') continue;
+      if (isSystemNotice(m)) continue;
+      const text = publishTextOf(m).trim();
+      if (!text) continue;
+      if (isNarration(m)) {
+        messages.push({ from: 'them', name: '', kind: 'narration', text: text.slice(0, 2000) });
+      } else {
+        const sender = senderOf(m, s);
+        const mine = m.from === 'me';
+        const row = {
+          from: mine ? 'me' : 'them',
+          name: mine ? meLabel() : (sender && sender.name) || '',
+          kind: m.kind === 'story' || m.kind === 'choice' ? m.kind : 'text',
+          text: text.slice(0, 2000)
+        };
+        if (sender && sender.id) row.char = sender.id;
+        messages.push(row);
+      }
+      if (messages.length >= FANWORK_MAX_MESSAGES) break;
+    }
+    if (!messages.length) return null;
+    return { type: 'fanwork', title: String(s.title || '未命名二创'), messages };
+  }
+
+  function fanworkAvatarSource(row) {
+    if (!row || row.from === 'me') return '';
+    const c = row.char ? CHAR_MAP[row.char] : null;
+    if (!c) return '';
+    const skin = skinFor(c);
+    return (skin && skin.img) || c.img || '';
+  }
+
+  function loadFanworkImage(src) {
+    if (!src) return Promise.resolve(null);
+    if (fanworkImageCache.has(src)) return fanworkImageCache.get(src);
+    const p = new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+    fanworkImageCache.set(src, p);
+    return p;
+  }
+
+  function wrapFanworkText(ctx, text, maxWidth) {
+    const out = [];
+    const paras = String(text || '')
+      .replace(/\r/g, '')
+      .split(/\n+/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (!paras.length) paras.push('');
+    for (const para of paras) {
+      let line = '';
+      for (const ch of Array.from(para)) {
+        if (line && ctx.measureText(line + ch).width > maxWidth) {
+          out.push(line);
+          line = ch;
+        } else {
+          line += ch;
+        }
+      }
+      out.push(line);
+    }
+    return out.length ? out : [''];
+  }
+
+  function fanworkRoundRect(ctx, x, y, w, h, r) {
+    const rad = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + rad, y);
+    ctx.arcTo(x + w, y, x + w, y + h, rad);
+    ctx.arcTo(x + w, y + h, x, y + h, rad);
+    ctx.arcTo(x, y + h, x, y, rad);
+    ctx.arcTo(x, y, x + w, y, rad);
+    ctx.closePath();
+  }
+
+  async function paintFanworkCanvas(canvas, attachment) {
+    if (!canvas || !attachment || !attachment.messages.length) return;
+    const token = String(Math.random());
+    canvas.dataset.paintToken = token;
+    const W = 720;
+    const PAD = 28;
+    const SCALE = 2;
+    const msgs = attachment.messages.slice(0, FANWORK_PREVIEW_MESSAGES);
+    const totalMsgs = attachment.messages.length;
+    const measureCanvas = document.createElement('canvas');
+    const mctx = measureCanvas.getContext('2d');
+    const measured = msgs.map((row) => {
+      const raw = Array.from(String(row.text || ''));
+      const text = raw.slice(0, FANWORK_PREVIEW_CHARS).join('') + (raw.length > FANWORK_PREVIEW_CHARS ? '…' : '');
+      if (row.kind === 'narration' || row.kind === 'notice') {
+        mctx.font = `400 19px ${FANWORK_FONT}`;
+        const lines = wrapFanworkText(mctx, text, 520);
+        return { kind: 'narration', lines, text, h: lines.length * 30 + 34 };
+      }
+      mctx.font = `400 19px ${FANWORK_FONT}`;
+      const lines = wrapFanworkText(mctx, text, 400);
+      const maxLine = Math.max(...lines.map((l) => mctx.measureText(l).width), 24);
+      const bubbleW = Math.min(460, Math.max(72, Math.ceil(maxLine) + 34));
+      const bubbleH = lines.length * 30 + 26;
+      const rowH = Math.max(42, (row.from === 'me' ? 0 : 22) + bubbleH);
+      return { kind: 'bubble', lines, text, bubbleW, bubbleH, rowH };
+    });
+    const headerH = 124;
+    let totalH = headerH;
+    for (const r of measured) totalH += r.kind === 'narration' ? r.h + 18 : r.rowH + 16;
+    const truncated = totalMsgs > msgs.length;
+    totalH += (truncated ? 46 : 34) + 12;
+    const images = await Promise.all(msgs.map((row) => loadFanworkImage(fanworkAvatarSource(row))));
+    if (canvas.dataset.paintToken !== token) return;
+    canvas.width = W * SCALE;
+    canvas.height = Math.ceil(totalH * SCALE);
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+    const bg = ctx.createLinearGradient(0, 0, W, totalH);
+    bg.addColorStop(0, '#f8f1e5');
+    bg.addColorStop(1, '#efe1ce');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, totalH);
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'left';
+
+    // 头部：二创附件标签 + 标题 + 来源
+    ctx.font = `600 15px ${FANWORK_FONT}`;
+    const pillText = '二创附件';
+    const pillW = Math.ceil(ctx.measureText(pillText).width) + 24;
+    fanworkRoundRect(ctx, PAD, 20, pillW, 30, 15);
+    ctx.fillStyle = '#f4e1cd';
+    ctx.fill();
+    ctx.fillStyle = '#8a5a2c';
+    ctx.fillText(pillText, PAD + 12, 27);
+    ctx.font = `700 26px ${FANWORK_FONT}`;
+    ctx.fillStyle = '#2f2b26';
+    ctx.fillText(excerptText(attachment.title || '未命名二创', 24), PAD, 60);
+    ctx.font = `400 14px ${FANWORK_FONT}`;
+    ctx.fillStyle = '#8b7e6e';
+    ctx.fillText(`Altalk 二创 · ${totalMsgs} 条消息`, PAD, 98);
+    ctx.strokeStyle = '#e5d6c0';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(PAD, 114);
+    ctx.lineTo(W - PAD, 114);
+    ctx.stroke();
+
+    let y = headerH;
+    measured.forEach((r, i) => {
+      const row = msgs[i];
+      if (r.kind === 'narration') {
+        const boxW = 540;
+        const x = (W - boxW) / 2;
+        fanworkRoundRect(ctx, x, y, boxW, r.h, 16);
+        ctx.fillStyle = 'rgba(255,253,249,0.8)';
+        ctx.fill();
+        fanworkRoundRect(ctx, x + 14, y + 14, 4, r.h - 28, 2);
+        ctx.fillStyle = '#c8935a';
+        ctx.fill();
+        ctx.fillStyle = '#6a5b48';
+        ctx.font = `400 19px ${FANWORK_FONT}`;
+        r.lines.forEach((line, li) => ctx.fillText(line, x + 28, y + 17 + li * 30));
+        y += r.h + 18;
+        return;
+      }
+      const mine = row.from === 'me';
+      const ax = mine ? W - PAD - 40 : PAD;
+      const ay = y;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(ax + 20, ay + 20, 20, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.clip();
+      const img = images[i];
+      if (img && img.width && img.height) {
+        const s = Math.max(40 / img.width, 40 / img.height);
+        ctx.drawImage(img, ax + 20 - (img.width * s) / 2, ay + 20 - (img.height * s) / 2, img.width * s, img.height * s);
+      } else {
+        ctx.fillStyle = mine ? '#e06987' : '#c7a97f';
+        ctx.fillRect(ax, ay, 40, 40);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `700 18px ${FANWORK_FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const initial = Array.from(mine ? meLabel() : row.name || '二')[0] || '二';
+        ctx.fillText(initial, ax + 20, ay + 21);
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+      }
+      ctx.restore();
+      const bubbleX = mine ? W - PAD - 40 - 12 - r.bubbleW : PAD + 40 + 12;
+      const bubbleY = y + (mine ? 0 : 22);
+      if (!mine) {
+        ctx.fillStyle = '#8a7d6d';
+        ctx.font = `600 15px ${FANWORK_FONT}`;
+        ctx.textBaseline = 'top';
+        ctx.fillText(excerptText(row.name || '二创角色', 24), bubbleX + 2, y);
+      }
+      fanworkRoundRect(ctx, bubbleX, bubbleY, r.bubbleW, r.bubbleH, 18);
+      ctx.fillStyle = mine ? '#e06987' : '#fffdf9';
+      ctx.fill();
+      if (!mine) {
+        ctx.strokeStyle = '#e7dccb';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+      ctx.fillStyle = mine ? '#ffffff' : '#2f2b26';
+      ctx.font = `400 19px ${FANWORK_FONT}`;
+      ctx.textBaseline = 'top';
+      r.lines.forEach((line, li) => ctx.fillText(line, bubbleX + 17, bubbleY + 14 + li * 30));
+      y += r.rowH + 16;
+    });
+    y += 4;
+    ctx.fillStyle = '#9b8c7a';
+    ctx.font = `400 14px ${FANWORK_FONT}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(truncated ? `还有 ${totalMsgs - msgs.length} 条消息未在预览中显示` : '— Altalk 二创 —', W / 2, y);
+    ctx.textAlign = 'left';
+  }
+
+  function paintPublishAttachmentCanvas() {
+    const canvas = $('#publishAttachCanvas');
+    if (!canvas) return;
+    const session = state.sessions.find((s) => s.id === state.publish.attachSessionId);
+    const att = fanworkAttachmentOfSession(session);
+    if (att) paintFanworkCanvas(canvas, att).catch(() => {});
+  }
+
+  function paintSpaceAttachmentCanvas() {
+    const canvas = $('#spaceAttachCanvas');
+    if (!canvas) return;
+    const post = (state.space.posts || []).find((p) => p.id === state.space.activePostId);
+    const att = attachmentOfPost(post);
+    if (att) paintFanworkCanvas(canvas, att).catch(() => {});
+  }
+
+  function publishAttachmentFieldHTML() {
+    const p = state.publish;
+    const sessions = state.sessions || [];
+    const current = sessions.find((s) => s.id === p.attachSessionId) || null;
+    const options = ['<option value="">不附加二创</option>']
+      .concat(
+        sessions.map(
+          (s) =>
+            `<option value="${esc(s.id)}" ${current && s.id === current.id ? 'selected' : ''}>${esc(s.title || '未命名对话')}（${
+              visibleMessagesOf(s).length
+            } 条）</option>`
+        )
+      )
+      .join('');
+    let preview;
+    if (current) {
+      const att = fanworkAttachmentOfSession(current);
+      preview = att
+        ? `<div class="publish-attach-preview"><canvas id="publishAttachCanvas" class="fanwork-canvas" aria-label="二创预览"></canvas></div>
+           <div class="publish-attach-foot"><span>画布预览：${att.messages.length} 条消息${
+             visibleMessagesOf(current).length > FANWORK_MAX_MESSAGES ? `（完整对话超过 ${FANWORK_MAX_MESSAGES} 条，只发布前 ${FANWORK_MAX_MESSAGES} 条文字）` : ''
+           }</span><button type="button" class="publish-remove-attach" data-action="publish-remove-attach">移除附件</button></div>`
+        : `<div class="publish-attach-empty">这段对话还没有可预览的文字内容。</div>`;
+    } else {
+      preview = `<div class="publish-attach-empty">选择一段本地对话后，下面会显示 canvas 二创预览。</div>`;
+    }
+    return `<div class="publish-attach">
+      <div class="publish-attach-head">
+        <div class="publish-attach-heading"><span class="publish-attach-title">二创附件（可选）</span><span class="publish-hint">把一段本地对话做成画布预览，一起发到空间</span></div>
+        <select id="postAttachSession" class="settings-input" aria-label="选择二创附件">${options}</select>
+      </div>
+      ${preview}
+    </div>`;
+  }
+
   async function onPostCoverChange(input) {
     const file = input.files && input.files[0];
     if (!file) return;
@@ -1556,6 +1864,13 @@
       renderOverlay();
       return;
     }
+    const attachSession = p.attachSessionId ? state.sessions.find((s) => s.id === p.attachSessionId) : null;
+    const attachment = p.attachSessionId ? fanworkAttachmentOfSession(attachSession) : null;
+    if (p.attachSessionId && !attachment) {
+      p.error = '所选的二创对话里没有可发布的文字内容。';
+      renderOverlay();
+      return;
+    }
     if (p.busy) return;
     p.busy = true;
     p.error = '';
@@ -1568,7 +1883,8 @@
           title: p.title.trim(),
           body,
           cover: p.cover || null,
-          source_note: p.sourceNote.trim() || null
+          source_note: p.sourceNote.trim() || null,
+          attachment
         })
       });
       state.publish = defaultPublish();
@@ -1603,7 +1919,11 @@
       toast('这条消息没有可发布的文字');
       return;
     }
-    openPublishModal({ body: text, sourceNote: `来自${isGroup(s) ? '群聊' : 'AI 私聊'}「${s.title}」` });
+    openPublishModal({
+      body: text,
+      sourceNote: `来自${isGroup(s) ? '群聊' : 'AI 私聊'}「${s.title}」`,
+      attachSessionId: s.id
+    });
   }
 
   function openSocialChat(userId) {
@@ -1952,6 +2272,10 @@
         state.publish.cover = '';
         renderOverlay();
         return true;
+      case 'publish-remove-attach':
+        state.publish.attachSessionId = '';
+        renderOverlay();
+        return true;
       case 'open-post':
         openSpacePost(Number(el.dataset.id));
         return true;
@@ -1977,6 +2301,7 @@
       detail.innerHTML = renderFriendsDetail();
     } else if (state.tab === 'space') {
       detail.innerHTML = renderSpaceDetail();
+      paintSpaceAttachmentCanvas();
     } else {
       const contacts = state.tab === 'discover';
       if (s && (contacts ? s.kind === 'private' : s.kind === 'group')) renderChat(s, detail);
@@ -5276,6 +5601,7 @@
     }
     if (state.modal === 'publish') {
       root.innerHTML = renderPublishModal();
+      paintPublishAttachmentCanvas();
       return;
     }
     if (state.modal === 'cards') {
@@ -5906,13 +6232,13 @@
           <div class="modal-head">
             <div>
               <div class="modal-title">关于 Altalk</div>
-              <div class="modal-sub">Preview 0.9.1</div>
+              <div class="modal-sub">Preview 0.9.2</div>
             </div>
             <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
           </div>
           <div class="modal-body about-body">
             <p>Altalk 是一个多作品角色聊天与剧情创作工具。先选角色，再写对话，最后导出成可以分享的图或视频。</p>
-            <p>当前版本是 <b>0.9.1 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
+            <p>当前版本是 <b>0.9.2 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
             <ul class="about-list">
               ${GAMES.map((g) => `<li style="--gc:${g.color}"><span class="swatch"></span>${esc(g.name)}<b>${esc(g.source)}</b></li>`).join('')}
             </ul>
@@ -6027,7 +6353,7 @@
         <p><b>M3 · 可动</b>：时间轴播放器、视频 / GIF 导出、BGM 与音效。</p>
         <p><b>M4 · 可扩展</b>：AI 剧本工坊、更多游戏数据包、桌面与移动端打包。</p>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Preview 0.9.1 · 仅本地保存</div>
+      <div class="version-row"><span class="version-dot"></span>Preview 0.9.2 · 仅本地保存</div>
     </div></div>`;
   }
 
@@ -6060,7 +6386,7 @@
       <div class="about-block">
         <p>立绘与角色数据来自公开资料站：Kivo / BlueArcbox（蔚蓝档案）、Enka Network（原神）、StarRailRes（星穹铁道）、Atlas Academy（FGO）、Aceship（明日方舟）、AniList / Kitsu（Vocaloid 与番剧）、SEGA 官方素材（PJSK）、mc-heads / Minotar（MC）。</p>
         <p>角色形象、名称与相关设定版权归各作品及权利方所有。Altalk 是非官方同人工具，仅供学习交流，禁止商业使用。</p>
-        <p>当前是 <b>0.9.1 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
+        <p>当前是 <b>0.9.2 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
       </div>
       <div class="pill-row">
         <span class="pill">Vanilla JS</span>
@@ -6068,7 +6394,7 @@
         <span class="pill">Local-first</span>
         <span class="pill">Blueaka</span>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.9.1 · 2026.12</div>
+      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.9.2 · 2026.12</div>
     </div></div>`;
   }
 
@@ -6204,7 +6530,7 @@
             </div>
             <div class="auth-quote">「老师，今天也一起偷懒吧。」<span>— 星野 · 阿拜多斯</span></div>
           </div>
-          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.9.1</span></div>
+          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.9.2</span></div>
         </aside>
 
         <main class="auth-panel">
@@ -7423,6 +7749,15 @@
         state.publish.pickerSessionId = t.value;
         state.publish.pickerIds = [];
         renderOverlay();
+        return;
+      }
+      if (t.id === 'postAttachSession') {
+        state.publish.attachSessionId = t.value;
+        renderOverlay();
+        window.setTimeout(() => {
+          const bodyEl = document.querySelector('.publish-body');
+          if (bodyEl) bodyEl.scrollTop = bodyEl.scrollHeight;
+        }, 30);
         return;
       }
       if (t.id === 'postCoverInput') {

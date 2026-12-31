@@ -48,6 +48,7 @@ php artisan migrate
 - `2026_12_16_000001_add_altalk_roles_and_cards.php`：Altalk 角色（普通用户 / 管理员 / 总管理员）与角色卡修订。
 - `2026_12_27_000001_rename_ifdian_processed_orders_user_id.php`：爱发电订单字段修正。
 - `2026_12_27_000002_create_altalk_social_tables.php`：关注、好友、私信、空间内容。
+- `2026_12_31_000001_add_attachment_to_altalk_posts.php`：空间内容二创附件列（`altalk_posts.attachment`）。
 - `2026_12_30_000001_reset_altalk_roles_to_member.php`：把 Altalk 角色统一重置为普通成员，仅站长 `CHR_Mxxx-`（或第一个站长账号）保留 Altalk 总管理员；旧的管理员授权需要站长重新授予。
 
 ### 2.3 CORS
