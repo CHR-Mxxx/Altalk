@@ -1,4 +1,4 @@
-// Altalk desktop shell, built with the MyGo framework.
+﻿// Altalk desktop shell, built with the MyGo framework.
 //
 // Starts two local services before opening the window:
 //  1. http://127.0.0.1:5180 - static server for the Altalk page (the CHRS OAuth redirect URI).
@@ -23,7 +23,7 @@ import (
 	"github.com/egoist/mygo"
 )
 
-const appVersion = "0.8.0"
+const appVersion = "0.9.0"
 
 //go:embed server/config.example.json
 var exampleProxyConfig []byte

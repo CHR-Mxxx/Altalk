@@ -1,7 +1,7 @@
 # Altalk · 多游戏角色聊天与剧情创作工具
 
 > 把不同作品里的角色放进同一个聊天壳里。群聊手动写台词，私聊让 DeepSeek / Agnes 等模型用角色口吻回复。   
-> 当前是 **0.8.0 预览版**：CHRS OAuth 登录 + 11 个圈子 / 849 位角色（全部带角色卡）+ 角色卡库与总管理员审核 + 两套聊天 UI 风格（Momotalk / Altalk）即时切换 + 群聊（可增删成员）+ AI 私聊（支持 Agnes 海外源 / 国内源分别配置）+ 对话视频生成（可选头尾与 UI 风格）+ **好友（跨账户私信 + 关注 / 粉丝）** + **空间（发布图文内容、从对话选段发布）** + 本地 Go 编写的 OpenAI 兼容代理，桌面端使用 **MyGo** 框架，并提供 Windows 安装包。
+> 当前是 **0.9.0 预览版**：CHRS OAuth 登录 + 11 个圈子 / 849 位角色（全部带角色卡）+ 角色卡库与总管理员审核 + 两套聊天 UI 风格（Momotalk / Altalk）即时切换 + 群聊（可增删成员）+ AI 私聊（支持 Agnes 海外源 / 国内源分别配置）+ 对话视频生成（可选头尾与 UI 风格）+ **好友（跨账户私信 + 关注 / 粉丝，2 秒热更新）** + **空间（发布图文内容、从对话选段发布，8 秒热更新）** + **Altalk 暖色外壳统一** + **紫色 / 橙色 Contributor 徽章与站长授予 Altalk 管理员** + 本地 Go 编写的 OpenAI 兼容代理，桌面端使用 **MyGo** 框架，并提供 Windows 安装包。
 
 ![群聊与左上角导航](docs/screenshots/nav-groups.png)
 
@@ -21,7 +21,7 @@
 
 从 [GitHub Releases](https://github.com/CHR-Mxxx/Altalk/releases) 下载：
 
-- `altalk-setup-0.8.0-amd64.exe`：Windows x64 安装版。
+- `altalk-setup-0.9.0-amd64.exe`：Windows x64 安装版。
 
 桌面版已从 Electron 改为 **MyGo**（Go + 系统 WebView2）框架，并内置 Altalk 静态服务（`127.0.0.1:5180`，前端资源嵌入可执行文件）和用 Go 重写的 AI 代理 / 录像保存服务（`127.0.0.1:5190`），不需要再手动执行 `python -m http.server` 或 `go run ./cmd/altalk-server`。**CHRS 登录仍然需要本机可访问 CHRS 服务**（默认 `http://127.0.0.1:5173` 前端、`http://127.0.0.1:5050/api` 后端）；如果 CHRS 部署在别处，可以手动创建 `%APPDATA%\Altalk\altalk.config.json` 配置：
 
@@ -42,7 +42,7 @@ go run .                      # 直接以桌面窗口运行（开发）
 go tool mygo build            # 生成 Windows 可执行文件与安装包到 dist/windows-amd64/
 ```
 
-`go tool mygo` 已在 `go.mod` 的 tool 依赖中声明，首次运行会自动下载。产物为 `dist/windows-amd64/Altalk.exe` 与 `dist/windows-amd64/altalk-setup-0.8.0-amd64.exe`。
+`go tool mygo` 已在 `go.mod` 的 tool 依赖中声明，首次运行会自动下载。产物为 `dist/windows-amd64/Altalk.exe` 与 `dist/windows-amd64/altalk-setup-0.9.0-amd64.exe`。
 
 ![MyGo 桌面版](docs/screenshots/desktop-mygo.png)
 
@@ -141,6 +141,13 @@ python -m http.server 5180 --bind 127.0.0.1
 
 ![Altalk 风格聊天界面](docs/screenshots/ui-altalk.png)
 
+### 身份与徽章
+
+- **紫色 Contributor**：爱发电绑定 / 订单核实成功后由 CHRS 自动发放（`users.badge = contributor`），后台和站长都不能手动设置或改写颜色。
+- **橙色 Contributor**：只有站长可以在 CHRS「Owner Panel → All Users」手动授予或清除（`users.badge = supporter`）。
+- 两种徽章在 Altalk 的好友、空间、私信和「我」页面里都显示 `Contributor` 文字，紫色代表爱发电，橙色代表站长授予；悬浮提示会写明来源。
+- CHRS 的战队队长 / 战队管理员 / 站管在 Altalk 里都只是**普通成员**，不代表 Altalk 管理权限；Altalk 管理员由站长在 Owner Panel 授予（`users.altalk_role = admin`），站长（`CHR_Mxxx-`）固定是 Altalk 总管理员，不能被降级。旧数据通过 `2026_12_30_000001_reset_altalk_roles_to_member.php` 重置后需要站长重新授予。
+
 ### 群聊（无 AI）
 
 - 左侧「群聊」Tab：群列表 + 右侧群对话。
@@ -200,7 +207,7 @@ python -m http.server 5180 --bind 127.0.0.1
 - 左侧边栏 / 移动端底栏新增「好友」入口。好友、关注、私信都保存在 CHRS 后端 MySQL，需要 CHRS 后端运行并已用 CHRS 账号登录。
 - **搜索用户**：按昵称 / UUID / 邮箱搜索 CHRS 用户（最多 30 个），发送好友申请；对方在好友页同意或拒绝，也可以删除好友。若双方互相申请，会自动成为好友。
 - **关注 / 粉丝**：可以关注 / 取消关注其他用户，好友页顶部和「我」页面会显示好友数、粉丝数和空间内容数。
-- **好友私信**：和好友一对一聊天（文字消息，Enter 发送，Shift+Enter 换行），显示未读数和最后一条消息；每 15 秒轮询，进入好友 / 空间页时会立即刷新。
+- **好友私信**：和好友一对一聊天（文字消息，Enter 发送，Shift+Enter 换行），显示未读数和最后一条消息；当前打开的私信每 **2 秒热更新**（不用刷新页面，新消息直接出现在聊天区，输入框保持焦点），好友列表 / 关注 / 空间内容每 **8 秒**热更新，进入好友 / 空间页时会立即刷新。
 - 接口与数据表见 [docs/social.md](docs/social.md)。
 
 ![好友页](docs/screenshots/friends.png)
@@ -211,7 +218,7 @@ python -m http.server 5180 --bind 127.0.0.1
 
 ### 空间（图文内容社区）
 
-- 左侧边栏 / 移动端底栏新增「空间」入口：展示所有用户发布的图文内容（封面、标题、摘要、作者），支持按内容或作者搜索、刷新，每 15 秒轮询更新。
+- 左侧边栏 / 移动端底栏新增「空间」入口：展示所有用户发布的图文内容（封面、标题、摘要、作者），支持按内容或作者搜索、刷新，每 **8 秒**热更新；阅读页和列表都会跟随当前 UI 风格统一换肤。
 - **发布内容**：点击「发布」可填写标题、正文、来源备注，并上传封面（PNG / JPEG / WebP，前端会压缩后以 dataURL 存储）；卡片列表直接显示封面和摘要，点击打开阅读全文。
 - **从对话选段发布**：发布窗口里可以选择本地已经存在的对话，勾选其中几条消息作为「选段」插入正文；任意本地消息右上角也有「发布到空间」按钮，一键打开发布窗口并预填该消息内容。
 - 作者可以删除自己发布的内容；别人发布的文章只能阅读。

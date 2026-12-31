@@ -1,4 +1,4 @@
-/* ============================================================
+﻿/* ============================================================
    Altalk · preview app
    纯原生 JS，无构建步骤。
    ============================================================ */
@@ -228,6 +228,8 @@
       messagesLoading: false,
       messagesError: '',
       messagesFor: null,
+      messagesReq: 0,
+      messagesFetching: false,
       draft: '',
       busy: false
     },
@@ -367,7 +369,7 @@
     save();
     applyUiStyle();
     renderAll();
-    toast('已切换到「' + UI_STYLE_NAMES[next] + '」聊天 UI');
+    toast('已切换到「' + UI_STYLE_NAMES[next] + '」UI 风格');
   }
 
   /* ---------------- model helpers ---------------- */
@@ -831,7 +833,7 @@
       <button class="settings-row" data-action="about">
         <span class="settings-icon">${icon('i-info')}</span>
         <span class="settings-label">关于 Altalk</span>
-        <span class="settings-value">0.8.0</span>
+        <span class="settings-value">0.9.0</span>
         ${icon('i-chevron', 'chev')}
       </button>
       <button class="settings-row danger" data-action="reset">
@@ -867,7 +869,8 @@
   function socialBadgeHTML(user) {
     if (!user || !user.badge) return '';
     const map = { contributor: 'Contributor', supporter: 'Contributor', super_admin: '总管理员', admin: '管理员' };
-    return `<span class="social-badge ${esc(user.badge)}">${esc(map[user.badge] || user.badge)}</span>`;
+    const titles = { contributor: '爱发电 Contributor', supporter: '站长授予 Contributor', super_admin: 'Altalk 总管理员', admin: 'Altalk 管理员' };
+    return `<span class="social-badge ${esc(user.badge)}" title="${esc(titles[user.badge] || '')}">${esc(map[user.badge] || user.badge)}</span>`;
   }
 
   function formatSocialTime(iso) {
@@ -1626,21 +1629,29 @@
 
   function fetchSocialMessages(userId, silent) {
     if (!userId) return Promise.resolve();
+    if (silent && state.social.messagesFetching) return Promise.resolve();
     if (!silent) {
       state.social.messagesLoading = true;
       state.social.messagesError = '';
     }
+    const req = (state.social.messagesReq || 0) + 1;
+    state.social.messagesReq = req;
+    state.social.messagesFetching = true;
     return socialApi('/messages/' + userId)
       .then((data) => {
+        if (req !== state.social.messagesReq) return;
+        state.social.messagesFetching = false;
         if (state.social.activeFriendId !== userId) return;
-        state.social.messages = Array.isArray(data.messages) ? data.messages : [];
+        const next = Array.isArray(data.messages) ? data.messages : [];
+        const changed = JSON.stringify(next) !== JSON.stringify(state.social.messages || []);
+        state.social.messages = next;
         if (data.user) state.social.messagesFor = data.user;
         state.social.messagesError = '';
         state.social.messagesLoading = false;
         const ov = state.social.overview;
         if (ov && Array.isArray(ov.friends)) ov.friends.forEach((f) => (f.id === userId ? (f.unread = 0) : null));
-        if (state.tab === 'friends' && state.social.activeFriendId === userId) {
-          if (silent) updateSocialMessagesBox(true);
+        if (state.tab === 'friends' && state.social.activeFriendId === userId && changed) {
+          if (silent) updateSocialMessagesBox(false);
           else {
             renderDetail();
             scrollSocialMessages();
@@ -1649,8 +1660,10 @@
         }
       })
       .catch((err) => {
-        if (state.social.activeFriendId !== userId) return;
+        if (req !== state.social.messagesReq) return;
         state.social.messagesLoading = false;
+        state.social.messagesFetching = false;
+        if (state.social.activeFriendId !== userId) return;
         if (!silent) {
           state.social.messagesError = (err && err.message) || '消息加载失败';
           renderDetail();
@@ -1674,6 +1687,8 @@
         body: JSON.stringify({ body: text })
       });
       if (state.social.activeFriendId === id) {
+        state.social.messagesReq = (state.social.messagesReq || 0) + 1;
+        state.social.messagesFetching = false;
         if (data && data.message) state.social.messages.push(data.message);
         const ov = state.social.overview;
         const fr = ov && Array.isArray(ov.friends) ? ov.friends.find((f) => f.id === id) : null;
@@ -1796,16 +1811,18 @@
 
   function startSocialPolling() {
     stopSocialPolling();
+    let tick = 0;
     socialPollTimer = window.setInterval(() => {
       if (!state.authUser || document.hidden) return;
+      tick++;
       if (state.tab === 'friends') {
-        loadSocialOverview(true, true);
         const id = state.social.activeFriendId;
-        if (id && state.mobileChat) fetchSocialMessages(id, true);
+        if (id && !state.social.busy) fetchSocialMessages(id, true);
+        if (tick % 4 === 0) loadSocialOverview(true, true);
       } else if (state.tab === 'space') {
-        loadSpace(true, true);
+        if (tick % 4 === 0) loadSpace(true, true);
       }
-    }, 15000);
+    }, 2000);
   }
 
   function stopSocialPolling() {
@@ -1832,6 +1849,8 @@
       messagesLoading: false,
       messagesError: '',
       messagesFor: null,
+      messagesReq: 0,
+      messagesFetching: false,
       draft: '',
       busy: false
     };
@@ -2079,7 +2098,7 @@
           <div class="chat-actions">
             ${isG ? `<button class="icon-btn group-add-btn" data-action="group-add" title="添加成员" aria-label="添加成员">${icon('i-plus')}</button>
             <button class="icon-btn group-info-btn" data-action="group-info" title="群成员与身份" aria-label="群成员与身份">${icon('i-users')}</button>` : ''}
-            <button class="icon-btn ui-toggle-btn" data-action="ui-style" title="切换聊天 UI 风格（当前：${UI_STYLE_NAMES[state.uiStyle]}）" aria-label="切换聊天 UI 风格">${icon('i-spark')}<span class="ui-toggle-label">${UI_STYLE_NAMES[state.uiStyle]}</span></button>
+            <button class="icon-btn ui-toggle-btn" data-action="ui-style" title="切换 UI 风格（当前：${UI_STYLE_NAMES[state.uiStyle]}）" aria-label="切换 UI 风格">${icon('i-spark')}<span class="ui-toggle-label">${UI_STYLE_NAMES[state.uiStyle]}</span></button>
             ${isG ? '' : `<button class="icon-btn card-head-btn" data-action="open-card" data-char="${esc(c.id)}" title="查看角色卡" aria-label="查看角色卡">${icon('i-book')}</button>`}
             ${replayControl}
             <button class="icon-btn export-btn" data-action="export" title="导出图片" aria-label="导出图片">${icon('i-download')}</button>
@@ -5879,13 +5898,13 @@
           <div class="modal-head">
             <div>
               <div class="modal-title">关于 Altalk</div>
-              <div class="modal-sub">Preview 0.8.0</div>
+              <div class="modal-sub">Preview 0.9.0</div>
             </div>
             <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
           </div>
           <div class="modal-body about-body">
             <p>Altalk 是一个多作品角色聊天与剧情创作工具。先选角色，再写对话，最后导出成可以分享的图或视频。</p>
-            <p>当前版本是 <b>0.8.0 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
+            <p>当前版本是 <b>0.9.0 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
             <ul class="about-list">
               ${GAMES.map((g) => `<li style="--gc:${g.color}"><span class="swatch"></span>${esc(g.name)}<b>${esc(g.source)}</b></li>`).join('')}
             </ul>
@@ -6000,7 +6019,7 @@
         <p><b>M3 · 可动</b>：时间轴播放器、视频 / GIF 导出、BGM 与音效。</p>
         <p><b>M4 · 可扩展</b>：AI 剧本工坊、更多游戏数据包、桌面与移动端打包。</p>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Preview 0.8.0 · 仅本地保存</div>
+      <div class="version-row"><span class="version-dot"></span>Preview 0.9.0 · 仅本地保存</div>
     </div></div>`;
   }
 
@@ -6033,7 +6052,7 @@
       <div class="about-block">
         <p>立绘与角色数据来自公开资料站：Kivo / BlueArcbox（蔚蓝档案）、Enka Network（原神）、StarRailRes（星穹铁道）、Atlas Academy（FGO）、Aceship（明日方舟）、AniList / Kitsu（Vocaloid 与番剧）、SEGA 官方素材（PJSK）、mc-heads / Minotar（MC）。</p>
         <p>角色形象、名称与相关设定版权归各作品及权利方所有。Altalk 是非官方同人工具，仅供学习交流，禁止商业使用。</p>
-        <p>当前是 <b>0.8.0 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
+        <p>当前是 <b>0.9.0 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
       </div>
       <div class="pill-row">
         <span class="pill">Vanilla JS</span>
@@ -6041,7 +6060,7 @@
         <span class="pill">Local-first</span>
         <span class="pill">Blueaka</span>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.8.0 · 2026.12</div>
+      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.9.0 · 2026.12</div>
     </div></div>`;
   }
 
@@ -6177,7 +6196,7 @@
             </div>
             <div class="auth-quote">「老师，今天也一起偷懒吧。」<span>— 星野 · 阿拜多斯</span></div>
           </div>
-          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.8.0</span></div>
+          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.9.0</span></div>
         </aside>
 
         <main class="auth-panel">

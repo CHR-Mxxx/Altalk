@@ -6471,11 +6471,15 @@ body[data-ui='altalk'] .chat-menu-pop .ui-opt.active {
   color: #667085;
   border: 1px solid #e4e7ec;
 }
-.social-badge.contributor,
+.social-badge.contributor {
+  background: #f3ecff;
+  color: #7c3aed;
+  border-color: #e2d1ff;
+}
 .social-badge.supporter {
-  background: #fff7e6;
-  color: #ad6800;
-  border-color: #ffe2a8;
+  background: #fff4e6;
+  color: #c2410c;
+  border-color: #fed7aa;
 }
 .social-badge.admin {
   background: #eef4ff;
@@ -7290,3 +7294,372 @@ body[data-ui='altalk'] .chat-menu-pop .ui-opt.active {
     align-items: center;
   }
 }
+
+/* ============================================================
+   Altalk 全壳主题：与 Altalk 聊天（二创）风格统一
+   覆盖外框、导航、列表、弹层、好友与空间；Momotalk 风格保持原样
+   ============================================================ */
+body[data-ui='altalk'] {
+  --bg: #f1e8da;
+  --panel: #fffaf2;
+  --panel-2: #f8f1e6;
+  --ink: #2f2b26;
+  --text: #2f2b26;
+  --muted: #8b7a68;
+  --faint: #b3a08a;
+  --line: #eadfce;
+  --line-strong: #e0d2bd;
+  --accent: #b07a45;
+  --accent-ink: #96622f;
+  --accent-soft: #f6e7d6;
+  --chat-bg: #f6efe3;
+  --bubble-them: #ffffff;
+  --bubble-them-text: #2f2b26;
+  --bubble-me: #e06987;
+  --bubble-me-text: #ffffff;
+}
+body[data-ui='altalk'] .navbar {
+  background: rgba(255, 250, 242, 0.95);
+  border-bottom-color: var(--line);
+}
+body[data-ui='altalk'] .brand-tag {
+  background: #fffdf9;
+  border-color: var(--line);
+  color: #8b7a68;
+}
+body[data-ui='altalk'] .search-trigger {
+  background: #f6efe3;
+  color: #8b7a68;
+}
+body[data-ui='altalk'] .search-trigger:hover {
+  background: #f0e4d2;
+  color: #4a3b2e;
+}
+body[data-ui='altalk'] .kbd,
+body[data-ui='altalk'] .search-trigger kbd {
+  background: #fffdf9;
+  border-color: var(--line);
+  color: #a89a86;
+}
+body[data-ui='altalk'] .btn-new {
+  background: #4a3b2e;
+  color: #fffaf2;
+  box-shadow: 0 4px 12px rgba(74, 59, 46, 0.2);
+}
+body[data-ui='altalk'] .btn-new:hover {
+  background: #3a2d22;
+}
+body[data-ui='altalk'] .me-btn,
+body[data-ui='altalk'] .rail-me {
+  background: linear-gradient(135deg, #f6d7de, #eed3b7 55%, #e3cba8);
+  color: #7a5a3f;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6), 0 2px 6px rgba(90, 60, 30, 0.12);
+}
+body[data-ui='altalk'] .rail {
+  background: #fbf5ea;
+  border-right-color: var(--line);
+}
+body[data-ui='altalk'] .rail-me::after,
+body[data-ui='altalk'] .rail-btn .badge {
+  border-color: #fbf5ea;
+}
+body[data-ui='altalk'] .rail-sep {
+  background: var(--line);
+}
+body[data-ui='altalk'] .rail-btn {
+  color: #a8957f;
+}
+body[data-ui='altalk'] .rail-btn:hover {
+  background: #f4e8d8;
+  color: #5b4632;
+}
+body[data-ui='altalk'] .rail-btn.active {
+  background: #f7e6d2;
+  color: #b07a45;
+}
+body[data-ui='altalk'] .list-pane {
+  background: var(--panel);
+  border-right-color: var(--line);
+}
+body[data-ui='altalk'] .pane-head {
+  background: var(--panel);
+}
+body[data-ui='altalk'] .pane-title,
+body[data-ui='altalk'] .row-name,
+body[data-ui='altalk'] .contact-name {
+  color: var(--ink);
+}
+body[data-ui='altalk'] .icon-btn {
+  color: #9b8873;
+}
+body[data-ui='altalk'] .icon-btn:hover {
+  background: #f4e8d8;
+  color: #4a3b2e;
+}
+body[data-ui='altalk'] .search {
+  background: #f6efe3;
+  color: #b09a82;
+}
+body[data-ui='altalk'] .search:focus-within {
+  background: #fffdf9;
+  border-color: #e4d4bd;
+  box-shadow: 0 0 0 3px rgba(176, 122, 69, 0.12);
+}
+body[data-ui='altalk'] .search input::placeholder {
+  color: #b3a08a;
+}
+body[data-ui='altalk'] .chip {
+  background: #fffdf9;
+  color: #8b7a68;
+  border-color: var(--line);
+}
+body[data-ui='altalk'] .chip:hover {
+  background: #fffaf2;
+  border-color: var(--line-strong);
+}
+body[data-ui='altalk'] .chip.active {
+  background: #b07a45;
+  border-color: #b07a45;
+  color: #fff;
+}
+body[data-ui='altalk'] .chip .chip-count {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+}
+body[data-ui='altalk'] .chat-row:hover,
+body[data-ui='altalk'] .contact-row:hover,
+body[data-ui='altalk'] .social-user-row:hover,
+body[data-ui='altalk'] .settings-row:hover,
+body[data-ui='altalk'] .feature-row:hover {
+  background: #fbf3e7;
+}
+body[data-ui='altalk'] .chat-row.pinned {
+  background: #f9f1e4;
+}
+body[data-ui='altalk'] .chat-row.active {
+  background: #f7ead8;
+}
+body[data-ui='altalk'] .row-preview {
+  color: #8b7a68;
+}
+body[data-ui='altalk'] .row-preview .mine {
+  color: #b3a08a;
+}
+body[data-ui='altalk'] .group-label {
+  background: linear-gradient(#fffaf2 78%, rgba(255, 250, 242, 0));
+  color: #8b7a68;
+}
+body[data-ui='altalk'] .group-label .count,
+body[data-ui='altalk'] .contact-sub {
+  color: #b3a08a;
+}
+body[data-ui='altalk'] .add-mini {
+  background: #f4e8d8;
+  color: #b09a82;
+}
+body[data-ui='altalk'] .add-mini:hover {
+  background: #f7e6d2;
+  color: #b07a45;
+}
+body[data-ui='altalk'] .me-card {
+  background: linear-gradient(135deg, #fbe7e9, #f7eedd 55%, #f1e3cc);
+  border-color: #fff;
+  box-shadow: 0 8px 24px rgba(120, 86, 48, 0.12);
+}
+body[data-ui='altalk'] .me-card:hover {
+  box-shadow: 0 12px 30px rgba(120, 86, 48, 0.18);
+}
+body[data-ui='altalk'] .me-id {
+  color: #a08d78;
+}
+body[data-ui='altalk'] .me-stats {
+  background: #fffdf9;
+}
+body[data-ui='altalk'] .settings-icon {
+  background: #f6efe3;
+  color: #9b8873;
+}
+body[data-ui='altalk'] .section-gap {
+  background: #f8f1e6;
+}
+body[data-ui='altalk'] .tabbar {
+  background: rgba(255, 250, 242, 0.96);
+  border-top-color: var(--line);
+}
+body[data-ui='altalk'] .tab-item {
+  color: #a8957f;
+}
+body[data-ui='altalk'] .tab-item.active {
+  color: #b07a45;
+}
+body[data-ui='altalk'] .tab-item .badge {
+  border-color: #fffaf2;
+}
+body[data-ui='altalk'] .speaker-chip {
+  background: #fffdf9;
+  color: #8b7a68;
+  border-color: var(--line);
+}
+body[data-ui='altalk'] .input-shell {
+  background: #f6efe3;
+  border-color: transparent;
+}
+body[data-ui='altalk'] .input-shell:focus-within {
+  background: #fffdf9;
+  border-color: #e4d4bd;
+  box-shadow: 0 0 0 3.5px rgba(176, 122, 69, 0.1);
+}
+body[data-ui='altalk'] .input-shell textarea::placeholder {
+  color: #b3a08a;
+}
+body[data-ui='altalk'] .pop,
+body[data-ui='altalk'] .modal {
+  background: #fffaf2;
+  border-color: var(--line);
+}
+body[data-ui='altalk'] .pop-item {
+  color: #5b4632;
+}
+body[data-ui='altalk'] .pop-item:hover {
+  background: #f7ecdc;
+}
+body[data-ui='altalk'] .pop-ico {
+  background: #f6efe3;
+  color: #9b8873;
+}
+body[data-ui='altalk'] .rename-field input,
+body[data-ui='altalk'] .settings-input,
+body[data-ui='altalk'] .publish-field input,
+body[data-ui='altalk'] .publish-field textarea,
+body[data-ui='altalk'] .publish-field select,
+body[data-ui='altalk'] .modal-search input {
+  background: #fffdf9;
+  border-color: var(--line);
+  color: var(--ink);
+}
+body[data-ui='altalk'] .rename-field input:focus,
+body[data-ui='altalk'] .settings-input:focus,
+body[data-ui='altalk'] .publish-field input:focus,
+body[data-ui='altalk'] .publish-field textarea:focus,
+body[data-ui='altalk'] .publish-field select:focus {
+  border-color: #dcc7ad;
+  box-shadow: 0 0 0 4px rgba(176, 122, 69, 0.1);
+}
+body[data-ui='altalk'] .modal-search {
+  background: #f6efe3;
+}
+body[data-ui='altalk'] .social-chat-pane .chat-head {
+  background: rgba(255, 250, 242, 0.95);
+}
+body[data-ui='altalk'] .space-card:hover {
+  background: #fbf3e7;
+  border-color: var(--line);
+}
+body[data-ui='altalk'] .space-card.active {
+  background: #f7ead8;
+  border-color: #e5d2b9;
+}
+body[data-ui='altalk'] .space-cover {
+  background: #f4e8d8;
+}
+body[data-ui='altalk'] .space-cover.placeholder {
+  background: linear-gradient(140deg, #f6e7d6, #fffdf9 55%, #f3d9de);
+  color: #a37854;
+  border-color: #fff;
+}
+body[data-ui='altalk'] .space-reader-head {
+  background: rgba(255, 250, 242, 0.94);
+  border-bottom-color: var(--line);
+}
+body[data-ui='altalk'] .space-reader-kicker {
+  color: #a8957f;
+}
+body[data-ui='altalk'] .space-article {
+  background: #fffdf9;
+  border-color: var(--line);
+  box-shadow: 0 8px 30px rgba(120, 86, 48, 0.08);
+}
+body[data-ui='altalk'] .space-article-cover {
+  background: #f6efe3;
+}
+body[data-ui='altalk'] .space-article h1 {
+  color: var(--ink);
+}
+body[data-ui='altalk'] .space-byline-name {
+  color: var(--ink);
+}
+body[data-ui='altalk'] .space-source {
+  background: #f8f1e6;
+  border-color: var(--line);
+}
+body[data-ui='altalk'] .publish-file-btn {
+  background: #f6efe3;
+  color: var(--accent-ink);
+}
+body[data-ui='altalk'] .publish-file-btn:hover {
+  background: #f0e1cc;
+}
+body[data-ui='altalk'] .publish-picker {
+  background: #f8f1e6;
+  border-color: var(--line);
+}
+body[data-ui='altalk'] .publish-pick-row:hover {
+  background: #fffdf9;
+}
+body[data-ui='altalk'] .publish-pick-row input {
+  accent-color: #b07a45;
+}
+body[data-ui='altalk'] .social-chat-empty {
+  background: #fffdf9;
+  border-color: var(--line);
+}
+body[data-ui='altalk'] .social-chat-empty h3 {
+  color: var(--ink);
+}
+body[data-ui='altalk'] .social-chat-empty p {
+  color: var(--muted);
+}
+body[data-ui='altalk'] .btn-publish {
+  background: #b07a45;
+  box-shadow: 0 3px 10px rgba(176, 122, 69, 0.25);
+}
+body[data-ui='altalk'] .btn-publish:hover {
+  background: #96622f;
+}
+body[data-ui='altalk'] .detail-empty {
+  background: radial-gradient(120% 60% at 50% 0%, #f7e9d4, transparent 55%), #fffaf2;
+}
+body[data-ui='altalk'] .detail-empty .brand-mark {
+  box-shadow: 0 16px 36px rgba(176, 122, 69, 0.22);
+}
+body[data-ui='altalk'] .chat-empty h3 {
+  color: var(--ink);
+}
+body[data-ui='altalk'] .chat-empty p {
+  color: var(--muted);
+}
+body[data-ui='altalk'] .space-card-excerpt,
+body[data-ui='altalk'] .space-card-meta,
+body[data-ui='altalk'] .space-author-name {
+  color: #8b7a68;
+}
+body[data-ui='altalk'] .space-reader {
+  background: #fffaf2;
+}
+body[data-ui='altalk'] .space-reader-scroll {
+  background: linear-gradient(#fbf6ec, #f1e7d7);
+}
+body[data-ui='altalk'] .space-byline {
+  border-bottom-color: var(--line);
+  color: var(--muted);
+}
+body[data-ui='altalk'] .space-body {
+  color: #3d372f;
+}
+body[data-ui='altalk'] .space-source .icon {
+  color: #b3a08a;
+}
+body[data-ui='altalk'] .space-reader-actions .icon-btn {
+  color: #a8957f;
+}
+

@@ -1,8 +1,8 @@
-{
+﻿{
   "name": "Altalk",
   "slug": "altalk",
   "identifier": "com.chrmxxx.altalk",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "copyright": "Copyright © 2026 CHR-Mxxx",
   "publisher": "CHR-Mxxx",
   "icon": "resources/icon.png",

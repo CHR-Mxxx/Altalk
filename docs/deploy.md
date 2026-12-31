@@ -48,6 +48,7 @@ php artisan migrate
 - `2026_12_16_000001_add_altalk_roles_and_cards.php`：Altalk 角色（普通用户 / 管理员 / 总管理员）与角色卡修订。
 - `2026_12_27_000001_rename_ifdian_processed_orders_user_id.php`：爱发电订单字段修正。
 - `2026_12_27_000002_create_altalk_social_tables.php`：关注、好友、私信、空间内容。
+- `2026_12_30_000001_reset_altalk_roles_to_member.php`：把 Altalk 角色统一重置为普通成员，仅站长 `CHR_Mxxx-`（或第一个站长账号）保留 Altalk 总管理员；旧的管理员授权需要站长重新授予。
 
 ### 2.3 CORS
 
@@ -85,7 +86,8 @@ php artisan migrate
 ### 2.5 爱发电绑定与 Contributor 标识
 
 - 用户在 CHRS「Dashboard → 爱发电账号」里输入**赞助订单号**（默认方式）或 **24 位爱发电用户 ID** 绑定。
-- 订单号方式会调用爱发电 `/api/open/query-order` 核实订单并记录 `ifdian_processed_orders`；绑定成功后 `users.badge` 升级为 `contributor`，页面显示 `Contributor` 标识。
+- 订单号方式会调用爱发电 `/api/open/query-order` 核实订单并记录 `ifdian_processed_orders`；绑定成功后 `users.badge` 升级为 `contributor`，页面显示**紫色 Contributor** 标识。
+- 徽章有两种：`users.badge = contributor` 是**爱发电专属的紫色 Contributor**，只能由爱发电绑定 / webhook 发放，后台接口与站长后台都不能手动设置；`users.badge = supporter` 是**站长手动授予的橙色 Contributor**，只有站长在 CHRS「Owner Panel → All Users」里可以设置或清除。两种在站内都显示文字 `Contributor`，但颜色不同（紫 = 爱发电，橙 = 站长设置）。
 - 爱发电后台配置的 webhook 推送地址应为：`POST <CHRS 后端公网地址>/api/ifdian/webhook`（该路由无需登录）。webhook 收到订单后会再次通过爱发电接口校验并发放 Contributor 标识；同一订单只处理一次。
 - 解绑只清除 `ifdian_user_id`，不会撤回已获得的 Contributor 标识。
 - 绑定有频控：同一爱发电账号的绑定 / 解绑周期与多账号切换会被临时锁定（`binding-status` 会返回锁定信息）。
@@ -93,6 +95,7 @@ php artisan migrate
 ### 2.6 角色卡与社交接口
 
 - 角色卡：`/api/altalk/cards`、`/api/altalk/cards/revisions` 以及审核接口（管理员 / 总管理员身份由 `users.altalk_role` 控制）。详见 [cards.md](cards.md)。
+- Altalk 角色授予：只有站长（`users.role = site_owner`）可以在 CHRS「Owner Panel → All Users」里把某个账号设为 Altalk 管理员或撤销（`POST /api/owner/altalk-role`，`altalk_role` 为 `admin` / `user`）。站长本人固定是 Altalk 总管理员（`super_admin`），其角色不能被修改。CHRS 的战队队长 / 战队管理员 / 站管在 Altalk 里都只是普通成员，不代表 Altalk 管理权限；旧数据经 `2026_12_30_000001_reset_altalk_roles_to_member.php` 重置后需要站长重新授予。
 - 好友 / 关注 / 私信 / 空间：`/api/altalk/social/*`，请求字段与返回结构见 [social.md](social.md)。
 
 ## 3. CHRS 前端
