@@ -1,7 +1,7 @@
 # Altalk · 多游戏角色聊天与剧情创作工具
 
 > 把不同作品里的角色放进同一个聊天壳里。群聊手动写台词，私聊让 DeepSeek / Agnes 等模型用角色口吻回复。   
-> 当前是 **0.9.4 预览版**：CHRS OAuth 登录 + 11 个圈子 / 849 位角色（全部带角色卡）+ 角色卡库与总管理员审核 + 两套聊天 UI 风格（Momotalk / Altalk）即时切换 + 群聊（可增删成员）+ AI 私聊（支持 Agnes 海外源 / 国内源分别配置）+ 对话视频生成（可选头尾与 UI 风格）+ **好友（跨账户私信 + 关注 / 粉丝，2 秒热更新）** + **空间（发布图文内容、从对话选段作为 canvas 二创附件，8 秒热更新）** + **Altalk 暖色外壳统一** + **紫色 / 橙色 Contributor 徽章与站长授予 Altalk 管理员** + 本地 Go 编写的 OpenAI 兼容代理，桌面端使用 **MyGo** 框架，并提供 Windows 安装包。
+> 当前是 **0.9.5 预览版**：CHRS OAuth 登录 + 11 个圈子 / 849 位角色（全部带角色卡）+ 角色卡库与总管理员审核 + 两套聊天 UI 风格（Momotalk / Altalk）即时切换 + 群聊（可增删成员）+ AI 私聊（支持 Agnes 海外源 / 国内源分别配置）+ 对话视频生成（可选头尾与 UI 风格）+ **好友（跨账户私信 + 关注 / 粉丝，2 秒热更新）** + **空间（发布图文内容、从对话选段作为 canvas 二创附件，8 秒热更新）** + **Altalk 暖色外壳统一** + **紫色 / 橙色 Contributor 徽章与站长授予 Altalk 管理员** + 本地 Go 编写的 OpenAI 兼容代理，桌面端使用 **MyGo** 框架，并提供 Windows 安装包。
 
 ![群聊与左上角导航](docs/screenshots/nav-groups.png)
 
@@ -21,7 +21,7 @@
 
 从 [GitHub Releases](https://github.com/CHR-Mxxx/Altalk/releases) 下载：
 
-- `altalk-setup-0.9.4-amd64.exe`：Windows x64 安装版。
+- `altalk-setup-0.9.5-amd64.exe`：Windows x64 安装版。
 
 桌面版已从 Electron 改为 **MyGo**（Go + 系统 WebView2）框架，并内置 Altalk 静态服务（`127.0.0.1:5180`，前端资源嵌入可执行文件）和用 Go 重写的 AI 代理 / 录像保存服务（`127.0.0.1:5190`），不需要再手动执行 `python -m http.server` 或 `go run ./cmd/altalk-server`。**CHRS 登录仍然需要本机可访问 CHRS 服务**（默认 `http://127.0.0.1:5173` 前端、`http://127.0.0.1:5050/api` 后端）；如果 CHRS 部署在别处，可以手动创建 `%APPDATA%\Altalk\altalk.config.json` 配置：
 
@@ -42,7 +42,7 @@ go run .                      # 直接以桌面窗口运行（开发）
 go tool mygo build            # 生成 Windows 可执行文件与安装包到 dist/windows-amd64/
 ```
 
-`go tool mygo` 已在 `go.mod` 的 tool 依赖中声明，首次运行会自动下载。产物为 `dist/windows-amd64/Altalk.exe` 与 `dist/windows-amd64/altalk-setup-0.9.4-amd64.exe`。
+`go tool mygo` 已在 `go.mod` 的 tool 依赖中声明，首次运行会自动下载。产物为 `dist/windows-amd64/Altalk.exe` 与 `dist/windows-amd64/altalk-setup-0.9.5-amd64.exe`。
 
 ![MyGo 桌面版](docs/screenshots/desktop-mygo.png)
 
@@ -221,8 +221,7 @@ python -m http.server 5180 --bind 127.0.0.1
 
 - 左侧边栏 / 移动端底栏新增「空间」入口：展示所有用户发布的图文内容（封面、标题、摘要、作者），支持按内容或作者搜索、刷新，每 **8 秒**热更新；阅读页和列表都会跟随当前 UI 风格统一换肤。
 - **发布内容**：点击「发布」可填写标题、正文、来源备注，并上传封面（PNG / JPEG / WebP，前端会压缩后以 dataURL 存储）；卡片列表直接显示封面和摘要，点击打开阅读全文。
-- **从对话选择二创附件片段**：发布窗口里可以选择本地已经存在的对话，勾选其中几条消息作为「二创附件」的片段（不会写入正文）；任意本地消息（非系统提示）右上角也有「发布到空间」按钮，一键打开发布窗口并把该消息作为二创附件，正文保持空白由你填写。
-- **二创附件**：发布窗口底部可选择一段本地对话作为「二创附件」，用 canvas 即时预览（文字气泡 + 旁白 + 角色头像），随动态一起发布；阅读页中附件以独立卡片显示在正文卡片下方（不在正文里），卡片会显示「含二创附件」标签，附件可上下滚动预览，也可以移除或更换。
+- **二创附件**：发布窗口底部只有一个「二创附件」入口，点「选择对话」即可挑选本地对话并默认勾选全部可发布消息（可取消勾选只保留部分片段，旁白会标为「旁白」、不会归到角色名下，系统事件提示不进入附件），点「使用所选」后立即用 canvas 预览（文字气泡 + 旁白 + 角色头像），不会写入正文；也可以点任意本地消息右上角的「发布到空间」，直接打开窗口并把该消息作为二创附件。发布后阅读页的附件以独立卡片显示在正文卡片下方（不在正文里），卡片会显示「含二创附件」标签，附件可上下滚动预览，也可以移除或更换。
 - 作者可以删除自己发布的内容；别人发布的文章只能阅读。
 - 接口与数据表见 [docs/social.md](docs/social.md)，部署配置见 [docs/deploy.md](docs/deploy.md)。
 
@@ -231,6 +230,8 @@ python -m http.server 5180 --bind 127.0.0.1
 ![空间阅读页](docs/screenshots/space-reader.png)
 
 ![发布空间内容](docs/screenshots/publish-modal.png)
+
+![选择二创附件（统一的对话与选段面板）](docs/screenshots/publish-picker.png)
 
 ![移动端空间](docs/screenshots/mobile-space.png)
 

@@ -836,7 +836,7 @@
       <button class="settings-row" data-action="about">
         <span class="settings-icon">${icon('i-info')}</span>
         <span class="settings-label">关于 Altalk</span>
-        <span class="settings-value">0.9.4</span>
+        <span class="settings-value">0.9.5</span>
         ${icon('i-chevron', 'chev')}
       </button>
       <button class="settings-row danger" data-action="reset">
@@ -1418,41 +1418,50 @@
     }, 40);
   }
 
+  const publishEligibleMessages = (s) =>
+    (s && Array.isArray(s.messages) ? s.messages : [])
+      .filter((m) => m.kind !== 'image' && m.kind !== 'sticker' && !isSystemNotice(m))
+      .filter((m) => publishTextOf(m).trim());
+
+  const publishSenderLabel = (m, s) => {
+    if (!m) return '';
+    if (m.kind === 'system') return isNarration(m) ? '旁白' : '系统消息';
+    if (m.from === 'me') return meLabel();
+    const sender = CHAR_MAP[m.from] || charOf(s);
+    return sender ? sender.name : '消息';
+  };
+
   function publishPickerHTML() {
     const p = state.publish;
     const sessions = state.sessions || [];
-    if (!sessions.length) return '<div class="publish-picker"><div class="publish-hint">还没有本地对话，先在群聊里写一些内容再来选段。</div></div>';
+    if (!sessions.length) return '<div class="publish-picker"><div class="publish-hint">还没有本地对话，先写一些内容再来选。</div></div>';
     if (!sessions.some((s) => s.id === p.pickerSessionId)) p.pickerSessionId = sessions[0].id;
     const s = sessions.find((x) => x.id === p.pickerSessionId) || sessions[0];
-    const picked = new Set(p.pickerSessionId === p.attachSessionId && p.pickerIds.length ? p.pickerIds : p.pickerSessionId === p.attachSessionId ? p.attachIds : p.pickerIds);
-    const rows = (s.messages || [])
-      .filter((m) => m.kind !== 'image' && m.kind !== 'sticker' && !isSystemNotice(m))
-      .map((m) => ({ m, text: publishTextOf(m).trim() }))
-      .filter((x) => x.text);
+    const picked = new Set(p.pickerIds.map(String));
+    const rows = publishEligibleMessages(s);
     const options = sessions
       .map((x) => `<option value="${esc(x.id)}" ${x.id === s.id ? 'selected' : ''}>${esc(x.title || '未命名对话')}</option>`)
       .join('');
     return `<div class="publish-picker">
-      <div class="publish-hint">勾选的对话片段会画进下方的「二创附件」预览，不会写入正文。</div>
-      <label class="publish-field compact"><span>选择本地对话</span><select id="postPickSession" class="settings-input">${options}</select></label>
+      <label class="publish-pick-source"><span>对话</span><select id="postPickSession" class="settings-input">${options}</select></label>
+      <div class="publish-hint">默认选全部；取消勾选可只取片段。</div>
       <div class="publish-pick-list">
         ${
           rows.length
             ? rows
-                .map(({ m, text }) => {
-                  const sender = senderOf(m, s);
-                  const name = sender ? sender.name : isNarration(m) ? '旁白' : '消息';
+                .map((m) => {
+                  const text = publishTextOf(m).trim();
                   return `<label class="publish-pick-row">
                     <input type="checkbox" data-publish-pick="${esc(m.id)}" ${picked.has(String(m.id)) ? 'checked' : ''}>
-                    <span class="pick-sender">${esc(name)}</span>
-                    <span class="pick-text">${esc(excerptText(text, 120))}</span>
+                    <span class="pick-sender">${esc(publishSenderLabel(m, s))}</span>
+                    <span class="pick-text">${esc(excerptText(text, 80))}</span>
                   </label>`;
                 })
                 .join('')
             : '<div class="publish-hint">这段对话里还没有可发布的文字内容。</div>'
         }
       </div>
-      <div class="publish-pick-actions"><span class="publish-hint" id="publishPickCount">已选 ${picked.size} 段</span><button type="button" class="publish-insert" data-action="publish-apply-attach">设为二创附件</button></div>
+      <div class="publish-pick-actions"><span class="publish-hint" id="publishPickCount">已选 ${picked.size} 条</span><button type="button" class="publish-insert" data-action="publish-apply-attach">使用所选</button></div>
     </div>`;
   }
 
@@ -1481,8 +1490,6 @@
             </div>
           </div>
           <label class="publish-field"><span>来源备注（可选）</span><input id="postSourceNote" type="text" maxlength="200" value="${esc(p.sourceNote)}" placeholder="例如：来自群聊「往生堂今天也很忙」" autocomplete="off"></label>
-          <button type="button" class="publish-pick-toggle" data-action="publish-picker-toggle">${icon('i-chat')}<span>从对话选择二创附件片段</span>${icon('i-chevron')}</button>
-          ${p.pickerOpen ? publishPickerHTML() : ''}
           ${publishAttachmentFieldHTML()}
           ${p.error ? `<div class="publish-error">${esc(p.error)}</div>` : ''}
         </div>
@@ -1498,16 +1505,14 @@
     const p = state.publish;
     const s = state.sessions.find((x) => x.id === p.pickerSessionId);
     if (!s) return;
-    const picked = new Set(p.pickerIds);
-    const hasText = (s.messages || []).some(
-      (m) => picked.has(String(m.id)) && m.kind !== 'image' && m.kind !== 'sticker' && !isSystemNotice(m) && publishTextOf(m).trim()
-    );
-    if (!hasText) {
-      toast('先勾选要作为附件的对话片段');
+    const picked = new Set(p.pickerIds.map(String));
+    const chosen = publishEligibleMessages(s).filter((m) => picked.has(String(m.id)));
+    if (!chosen.length) {
+      toast('至少选择一条消息');
       return;
     }
     p.attachSessionId = s.id;
-    p.attachIds = (s.messages || []).filter((m) => picked.has(String(m.id))).map((m) => String(m.id));
+    p.attachIds = chosen.map((m) => String(m.id));
     p.pickerOpen = false;
     p.pickerIds = [];
     p.error = '';
@@ -1579,7 +1584,7 @@
       const text = publishTextOf(m).trim();
       if (!text) continue;
       if (isNarration(m)) {
-        messages.push({ from: 'them', name: '', kind: 'narration', text: text.slice(0, 2000) });
+        messages.push({ from: 'system', name: '', kind: 'narration', text: text.slice(0, 2000) });
       } else {
         const sender = senderOf(m, s);
         const mine = m.from === 'me';
@@ -1817,39 +1822,28 @@
     const p = state.publish;
     const sessions = state.sessions || [];
     const current = sessions.find((s) => s.id === p.attachSessionId) || null;
-    const options = ['<option value="">不附加二创</option>']
-      .concat(
-        sessions.map(
-          (s) =>
-            `<option value="${esc(s.id)}" ${current && s.id === current.id ? 'selected' : ''}>${esc(s.title || '未命名对话')}（${
-              visibleMessagesOf(s).length
-            } 条）</option>`
-        )
-      )
-      .join('');
-    let preview;
-    if (current) {
+    let preview = '';
+    if (!p.pickerOpen && current) {
       const att = fanworkAttachmentOfSession(current, p.attachIds);
       const pickedCount = p.attachIds.length;
-      const totalText = visibleMessagesOf(current).filter(
-        (m) => m.kind !== 'image' && m.kind !== 'sticker' && !isSystemNotice(m) && publishTextOf(m).trim()
-      ).length;
+      const totalText = publishEligibleMessages(current).length;
       preview = att
         ? `<div class="publish-attach-preview"><canvas id="publishAttachCanvas" class="fanwork-canvas" aria-label="二创预览"></canvas></div>
-           <div class="publish-attach-foot"><span>画布预览：${att.messages.length} 条消息${
-             pickedCount ? `（已选 ${att.messages.length} / ${totalText} 段）` : ''
-           }${!pickedCount && totalText > FANWORK_MAX_MESSAGES ? `（对话超过 ${FANWORK_MAX_MESSAGES} 条，只发布前 ${FANWORK_MAX_MESSAGES} 条文字）` : ''
+           <div class="publish-attach-foot"><span>canvas 预览 · ${att.messages.length} 条${
+             pickedCount && pickedCount < totalText ? `（已选 ${att.messages.length} / ${totalText}）` : ''
+           }${!pickedCount && totalText > FANWORK_MAX_MESSAGES ? `（超过 ${FANWORK_MAX_MESSAGES} 条，只发布前 ${FANWORK_MAX_MESSAGES} 条）` : ''
            }</span><button type="button" class="publish-remove-attach" data-action="publish-remove-attach">移除附件</button></div>`
-        : `<div class="publish-attach-empty">这段对话里勾选的片段没有可预览的文字内容。</div>`;
-    } else {
-      preview = `<div class="publish-attach-empty">选择一段本地对话后，下面会显示 canvas 二创预览。</div>`;
+        : `<div class="publish-attach-empty">所选对话里没有可预览的文字。</div>`;
     }
     return `<div class="publish-attach">
       <div class="publish-attach-head">
-        <div class="publish-attach-heading"><span class="publish-attach-title">二创附件（可选）</span><span class="publish-hint">把对话画成 canvas 附件，和正文一起发到空间，不会写入正文</span></div>
-        <select id="postAttachSession" class="settings-input" aria-label="选择二创附件">${options}</select>
+        <div class="publish-attach-heading">
+          <span class="publish-attach-title">二创附件</span>
+          <span class="publish-hint">${current ? `当前：${esc(excerptText(current.title || '未命名对话', 28))}` : '选一段对话画成 canvas 附件，不写入正文（可选）'}</span>
+        </div>
+        <button type="button" class="publish-attach-pick ${p.pickerOpen ? 'active' : ''}" data-action="publish-picker-toggle">${icon('i-chat')}<span>${p.pickerOpen ? '收起' : current ? '更换' : '选择对话'}</span></button>
       </div>
-      ${preview}
+      ${p.pickerOpen ? publishPickerHTML() : preview}
     </div>`;
   }
 
@@ -2269,13 +2263,16 @@
       case 'publish-picker-toggle':
         state.publish.pickerOpen = !state.publish.pickerOpen;
         if (state.publish.pickerOpen) {
-          if (!state.publish.pickerSessionId) {
-            state.publish.pickerSessionId = state.publish.attachSessionId || state.activeId || (state.sessions[0] && state.sessions[0].id) || null;
+          const p = state.publish;
+          if (!p.pickerSessionId || !state.sessions.some((s) => s.id === p.pickerSessionId)) {
+            p.pickerSessionId = p.attachSessionId || state.activeId || (state.sessions[0] && state.sessions[0].id) || null;
           }
-          state.publish.pickerIds =
-            state.publish.pickerSessionId === state.publish.attachSessionId && state.publish.attachIds.length
-              ? state.publish.attachIds.slice()
-              : [];
+          const session = state.sessions.find((s) => s.id === p.pickerSessionId);
+          const eligible = publishEligibleMessages(session);
+          p.pickerIds =
+            p.pickerSessionId === p.attachSessionId && p.attachIds.length
+              ? p.attachIds.map(String).filter((id) => eligible.some((m) => String(m.id) === id))
+              : eligible.map((m) => String(m.id));
         }
         renderOverlay();
         return true;
@@ -6251,13 +6248,13 @@
           <div class="modal-head">
             <div>
               <div class="modal-title">关于 Altalk</div>
-              <div class="modal-sub">Preview 0.9.4</div>
+              <div class="modal-sub">Preview 0.9.5</div>
             </div>
             <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
           </div>
           <div class="modal-body about-body">
             <p>Altalk 是一个多作品角色聊天与剧情创作工具。先选角色，再写对话，最后导出成可以分享的图或视频。</p>
-            <p>当前版本是 <b>0.9.4 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
+            <p>当前版本是 <b>0.9.5 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
             <ul class="about-list">
               ${GAMES.map((g) => `<li style="--gc:${g.color}"><span class="swatch"></span>${esc(g.name)}<b>${esc(g.source)}</b></li>`).join('')}
             </ul>
@@ -6372,7 +6369,7 @@
         <p><b>M3 · 可动</b>：时间轴播放器、视频 / GIF 导出、BGM 与音效。</p>
         <p><b>M4 · 可扩展</b>：AI 剧本工坊、更多游戏数据包、桌面与移动端打包。</p>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Preview 0.9.4 · 仅本地保存</div>
+      <div class="version-row"><span class="version-dot"></span>Preview 0.9.5 · 仅本地保存</div>
     </div></div>`;
   }
 
@@ -6405,7 +6402,7 @@
       <div class="about-block">
         <p>立绘与角色数据来自公开资料站：Kivo / BlueArcbox（蔚蓝档案）、Enka Network（原神）、StarRailRes（星穹铁道）、Atlas Academy（FGO）、Aceship（明日方舟）、AniList / Kitsu（Vocaloid 与番剧）、SEGA 官方素材（PJSK）、mc-heads / Minotar（MC）。</p>
         <p>角色形象、名称与相关设定版权归各作品及权利方所有。Altalk 是非官方同人工具，仅供学习交流，禁止商业使用。</p>
-        <p>当前是 <b>0.9.4 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
+        <p>当前是 <b>0.9.5 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
       </div>
       <div class="pill-row">
         <span class="pill">Vanilla JS</span>
@@ -6413,7 +6410,7 @@
         <span class="pill">Local-first</span>
         <span class="pill">Blueaka</span>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.9.4 · 2026.12</div>
+      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.9.5 · 2026.12</div>
     </div></div>`;
   }
 
@@ -6549,7 +6546,7 @@
             </div>
             <div class="auth-quote">「老师，今天也一起偷懒吧。」<span>— 星野 · 阿拜多斯</span></div>
           </div>
-          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.9.4</span></div>
+          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.9.5</span></div>
         </aside>
 
         <main class="auth-panel">
@@ -7765,24 +7762,14 @@
         return;
       }
       if (t.id === 'postPickSession') {
+        const session = state.sessions.find((s) => s.id === t.value);
+        const eligible = publishEligibleMessages(session);
         state.publish.pickerSessionId = t.value;
         state.publish.pickerIds =
           t.value === state.publish.attachSessionId && state.publish.attachIds.length
-            ? state.publish.attachIds.slice()
-            : [];
+            ? state.publish.attachIds.map(String).filter((id) => eligible.some((m) => String(m.id) === id))
+            : eligible.map((m) => String(m.id));
         renderOverlay();
-        return;
-      }
-      if (t.id === 'postAttachSession') {
-        state.publish.attachSessionId = t.value;
-        state.publish.attachIds = [];
-        state.publish.pickerSessionId = t.value || state.publish.pickerSessionId;
-        state.publish.pickerIds = [];
-        renderOverlay();
-        window.setTimeout(() => {
-          const bodyEl = document.querySelector('.publish-body');
-          if (bodyEl) bodyEl.scrollTop = bodyEl.scrollHeight;
-        }, 30);
         return;
       }
       if (t.id === 'postCoverInput') {
@@ -7796,7 +7783,7 @@
         else set.delete(pid);
         state.publish.pickerIds = Array.from(set);
         const count = document.querySelector('#publishPickCount');
-        if (count) count.textContent = `已选 ${set.size} 段`;
+        if (count) count.textContent = `已选 ${set.size} 条`;
         return;
       }
       if (t.id !== 'replayInterval' && t.id !== 'replayIntervalSetting' && t.id !== 'videoInterval') return;
