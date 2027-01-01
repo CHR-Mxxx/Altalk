@@ -174,7 +174,7 @@ window.BA_CHARACTERS = [
     "name": "艾莉娜",
     "tag": "红冬 · 183班",
     "img": "assets/img/avatars/ba_schale_20062.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:eimi",
@@ -182,7 +182,7 @@ window.BA_CHARACTERS = [
     "name": "艾米",
     "tag": "千年 · 对策委员会",
     "img": "assets/img/avatars/ba_schale_10001.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:airi",
@@ -190,7 +190,7 @@ window.BA_CHARACTERS = [
     "name": "爱理",
     "tag": "三一 · 放学后甜点部",
     "img": "assets/img/avatars/ba_schale_23000.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:anna",
@@ -198,7 +198,7 @@ window.BA_CHARACTERS = [
     "name": "安娜",
     "tag": "红冬 · 183班",
     "img": "assets/img/avatars/ba_schale_10151.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:yakumo",
@@ -206,7 +206,7 @@ window.BA_CHARACTERS = [
     "name": "八云",
     "tag": "红冬 · 出版部",
     "img": "assets/img/avatars/ba_schale_20052.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:tomoe",
@@ -214,7 +214,7 @@ window.BA_CHARACTERS = [
     "name": "巴",
     "tag": "红冬 · 红冬秘书部",
     "img": "assets/img/avatars/ba_schale_16007.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:hatsune",
@@ -222,7 +222,7 @@ window.BA_CHARACTERS = [
     "name": "初音未来",
     "tag": "其他 · 无所属",
     "img": "assets/img/avatars/ba_schale_20007.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:fubuki",
@@ -230,7 +230,7 @@ window.BA_CHARACTERS = [
     "name": "吹雪",
     "tag": "瓦尔基里 · 安全局",
     "img": "assets/img/avatars/ba_schale_16008.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:tsubaki",
@@ -238,7 +238,7 @@ window.BA_CHARACTERS = [
     "name": "椿",
     "tag": "百鬼夜行 · 修行部",
     "img": "assets/img/avatars/ba_schale_13009.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:junko",
@@ -246,7 +246,7 @@ window.BA_CHARACTERS = [
     "name": "纯子",
     "tag": "格黑娜 · 美食研究会",
     "img": "assets/img/avatars/ba_schale_13007.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:fuyu",
@@ -254,7 +254,7 @@ window.BA_CHARACTERS = [
     "name": "冬",
     "tag": "狂猎 · 自由交易联盟",
     "img": "assets/img/avatars/ba_schale_10128.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:kisaki",
@@ -262,7 +262,7 @@ window.BA_CHARACTERS = [
     "name": "妃咲",
     "tag": "山海经 · 玄武商会",
     "img": "assets/img/avatars/ba_schale_20039.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:pina",
@@ -270,7 +270,7 @@ window.BA_CHARACTERS = [
     "name": "菲娜",
     "tag": "百鬼夜行 · 节庆运营部",
     "img": "assets/img/avatars/ba_schale_16004.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:fuuka",
@@ -278,7 +278,7 @@ window.BA_CHARACTERS = [
     "name": "风香",
     "tag": "格黑娜 · 供给部",
     "img": "assets/img/avatars/ba_schale_23001.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:kaede",
@@ -286,7 +286,7 @@ window.BA_CHARACTERS = [
     "name": "枫",
     "tag": "百鬼夜行 · 修行部",
     "img": "assets/img/avatars/ba_schale_20015.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:satsuki",
@@ -294,7 +294,7 @@ window.BA_CHARACTERS = [
     "name": "皋月",
     "tag": "格黑娜 · 万魔殿",
     "img": "assets/img/avatars/ba_schale_20040.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:utaha",
@@ -302,7 +302,7 @@ window.BA_CHARACTERS = [
     "name": "歌原",
     "tag": "千年 · 工程部",
     "img": "assets/img/avatars/ba_schale_23004.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:kanoe",
@@ -310,7 +310,7 @@ window.BA_CHARACTERS = [
     "name": "庚",
     "tag": "狂猎 · 神秘学研究会",
     "img": "assets/img/avatars/ba_schale_10126.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:miyako",
@@ -318,7 +318,7 @@ window.BA_CHARACTERS = [
     "name": "宫子",
     "tag": "SRT · 兔子小队",
     "img": "assets/img/avatars/ba_schale_10038.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:hikari",
@@ -326,7 +326,7 @@ window.BA_CHARACTERS = [
     "name": "光",
     "tag": "高地 · 中央控制中心",
     "img": "assets/img/avatars/ba_schale_10117.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:takane",
@@ -334,7 +334,7 @@ window.BA_CHARACTERS = [
     "name": "贵音",
     "tag": "红冬 · 出版部",
     "img": "assets/img/avatars/ba_schale_10131.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:kaho",
@@ -342,7 +342,7 @@ window.BA_CHARACTERS = [
     "name": "果穗",
     "tag": "百鬼夜行 · 阴阳部",
     "img": "assets/img/avatars/ba_schale_10065.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:umika",
@@ -350,7 +350,7 @@ window.BA_CHARACTERS = [
     "name": "海香",
     "tag": "百鬼夜行 · 节庆运营部",
     "img": "assets/img/avatars/ba_schale_10090.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:yoshimi",
@@ -358,7 +358,7 @@ window.BA_CHARACTERS = [
     "name": "好美",
     "tag": "三一 · 放学后甜点部",
     "img": "assets/img/avatars/ba_schale_26005.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:kazusa",
@@ -366,7 +366,7 @@ window.BA_CHARACTERS = [
     "name": "和纱",
     "tag": "三一 · 放学后甜点部",
     "img": "assets/img/avatars/ba_schale_10049.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:nodoka",
@@ -374,7 +374,7 @@ window.BA_CHARACTERS = [
     "name": "和香",
     "tag": "红冬 · 227班",
     "img": "assets/img/avatars/ba_schale_26006.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:tsurugi",
@@ -382,7 +382,7 @@ window.BA_CHARACTERS = [
     "name": "鹤城",
     "tag": "三一 · 正义实现委员会",
     "img": "assets/img/avatars/ba_schale_10013.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:momiji",
@@ -390,7 +390,7 @@ window.BA_CHARACTERS = [
     "name": "红叶",
     "tag": "红冬 · 知识解放战线",
     "img": "assets/img/avatars/ba_schale_13013.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:kurumi",
@@ -398,7 +398,7 @@ window.BA_CHARACTERS = [
     "name": "胡桃",
     "tag": "SRT · 狐狸小队",
     "img": "assets/img/avatars/ba_schale_10140.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:hanae",
@@ -406,7 +406,7 @@ window.BA_CHARACTERS = [
     "name": "花江",
     "tag": "三一 · 救护骑士团",
     "img": "assets/img/avatars/ba_schale_23002.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:karin",
@@ -414,7 +414,7 @@ window.BA_CHARACTERS = [
     "name": "花凛",
     "tag": "千年 · 清扫部",
     "img": "assets/img/avatars/ba_schale_20001.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:erika",
@@ -422,7 +422,7 @@ window.BA_CHARACTERS = [
     "name": "绘梨香",
     "tag": "格黑娜 · 闪闪发光部",
     "img": "assets/img/avatars/ba_schale_20058.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:eri",
@@ -430,7 +430,7 @@ window.BA_CHARACTERS = [
     "name": "绘里",
     "tag": "狂猎 · 神秘学研究会",
     "img": "assets/img/avatars/ba_schale_10125.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:megu",
@@ -438,7 +438,7 @@ window.BA_CHARACTERS = [
     "name": "惠",
     "tag": "格黑娜 · 温泉部",
     "img": "assets/img/avatars/ba_schale_10060.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:kikyou",
@@ -446,7 +446,7 @@ window.BA_CHARACTERS = [
     "name": "桔梗",
     "tag": "百鬼夜行 · 百花缭乱",
     "img": "assets/img/avatars/ba_schale_10083.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:sumire",
@@ -454,7 +454,7 @@ window.BA_CHARACTERS = [
     "name": "堇",
     "tag": "千年 · 训练部",
     "img": "assets/img/avatars/ba_schale_10012.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:shizuko",
@@ -462,7 +462,7 @@ window.BA_CHARACTERS = [
     "name": "静子",
     "tag": "百鬼夜行 · 节庆运营部",
     "img": "assets/img/avatars/ba_schale_23006.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:kanna",
@@ -470,7 +470,7 @@ window.BA_CHARACTERS = [
     "name": "康娜",
     "tag": "瓦尔基里 · 公安局",
     "img": "assets/img/avatars/ba_schale_20023.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:kei",
@@ -478,7 +478,7 @@ window.BA_CHARACTERS = [
     "name": "柯伊",
     "tag": "千年 · 对策委员会",
     "img": "assets/img/avatars/ba_schale_10135.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:rabu",
@@ -486,7 +486,7 @@ window.BA_CHARACTERS = [
     "name": "兰舞",
     "tag": "三一 · 无所属",
     "img": "assets/img/avatars/ba_schale_16018.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:rei",
@@ -494,7 +494,7 @@ window.BA_CHARACTERS = [
     "name": "丽",
     "tag": "千年 · 训练部",
     "img": "assets/img/avatars/ba_schale_10115.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:rena",
@@ -502,7 +502,7 @@ window.BA_CHARACTERS = [
     "name": "丽奈",
     "tag": "狂猎 · 神秘学研究会",
     "img": "assets/img/avatars/ba_schale_10138.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:reijo",
@@ -510,7 +510,7 @@ window.BA_CHARACTERS = [
     "name": "丽情",
     "tag": "山海经 · 黑龟组",
     "img": "assets/img/avatars/ba_schale_10104.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:rio",
@@ -518,7 +518,7 @@ window.BA_CHARACTERS = [
     "name": "莉音",
     "tag": "千年 · 研讨会",
     "img": "assets/img/avatars/ba_schale_20041.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:renge",
@@ -526,7 +526,7 @@ window.BA_CHARACTERS = [
     "name": "莲华",
     "tag": "百鬼夜行 · 百花缭乱",
     "img": "assets/img/avatars/ba_schale_10082.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:hasumi",
@@ -534,7 +534,7 @@ window.BA_CHARACTERS = [
     "name": "莲见",
     "tag": "三一 · 正义实现委员会",
     "img": "assets/img/avatars/ba_schale_13003.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:reisa",
@@ -542,7 +542,7 @@ window.BA_CHARACTERS = [
     "name": "玲纱",
     "tag": "三一 · 三一自警团",
     "img": "assets/img/avatars/ba_schale_10068.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:suzumi",
@@ -550,7 +550,7 @@ window.BA_CHARACTERS = [
     "name": "铃美",
     "tag": "三一 · 三一自警团",
     "img": "assets/img/avatars/ba_schale_16003.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:rumi",
@@ -558,7 +558,7 @@ window.BA_CHARACTERS = [
     "name": "瑠海",
     "tag": "山海经 · 黑龟组",
     "img": "assets/img/avatars/ba_schale_10069.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:ritsu",
@@ -566,7 +566,7 @@ window.BA_CHARACTERS = [
     "name": "律",
     "tag": "狂猎 · 自由交易联盟",
     "img": "assets/img/avatars/ba_schale_20050.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:midori",
@@ -574,7 +574,7 @@ window.BA_CHARACTERS = [
     "name": "绿",
     "tag": "千年 · 游戏开发部",
     "img": "assets/img/avatars/ba_schale_10016.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:mari",
@@ -582,7 +582,7 @@ window.BA_CHARACTERS = [
     "name": "玛丽",
     "tag": "三一 · 修女会",
     "img": "assets/img/avatars/ba_schale_23008.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:michiru",
@@ -590,7 +590,7 @@ window.BA_CHARACTERS = [
     "name": "满",
     "tag": "百鬼夜行 · 忍术研究部",
     "img": "assets/img/avatars/ba_schale_16009.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:subaru",
@@ -598,7 +598,7 @@ window.BA_CHARACTERS = [
     "name": "昴",
     "tag": "阿里乌斯 · 尼科米迪亚部队",
     "img": "assets/img/avatars/ba_schale_10130.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:miyo",
@@ -606,7 +606,7 @@ window.BA_CHARACTERS = [
     "name": "美代",
     "tag": "狂猎 · 自由交易联盟",
     "img": "assets/img/avatars/ba_schale_10127.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:mine",
@@ -614,7 +614,7 @@ window.BA_CHARACTERS = [
     "name": "美祢",
     "tag": "三一 · 救护骑士团",
     "img": "assets/img/avatars/ba_schale_10058.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:misaki",
@@ -622,7 +622,7 @@ window.BA_CHARACTERS = [
     "name": "美咲",
     "tag": "阿里乌斯 · 阿里乌斯小队",
     "img": "assets/img/avatars/ba_schale_10041.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:miyu",
@@ -630,7 +630,7 @@ window.BA_CHARACTERS = [
     "name": "美游",
     "tag": "SRT · 兔子小队",
     "img": "assets/img/avatars/ba_schale_10039.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:moe",
@@ -638,7 +638,7 @@ window.BA_CHARACTERS = [
     "name": "萌绘",
     "tag": "SRT · 兔子小队",
     "img": "assets/img/avatars/ba_schale_20018.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:nagusa",
@@ -646,7 +646,7 @@ window.BA_CHARACTERS = [
     "name": "名草",
     "tag": "百鬼夜行 · 百花缭乱",
     "img": "assets/img/avatars/ba_schale_10119.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:akari",
@@ -654,7 +654,7 @@ window.BA_CHARACTERS = [
     "name": "明里",
     "tag": "格黑娜 · 美食研究会",
     "img": "assets/img/avatars/ba_schale_13002.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:asuna",
@@ -662,7 +662,7 @@ window.BA_CHARACTERS = [
     "name": "明日奈",
     "tag": "千年 · 清扫部",
     "img": "assets/img/avatars/ba_schale_16001.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:konoka",
@@ -670,7 +670,7 @@ window.BA_CHARACTERS = [
     "name": "木乃香",
     "tag": "瓦尔基里 · 公安局",
     "img": "assets/img/avatars/ba_schale_10137.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:mina",
@@ -678,7 +678,7 @@ window.BA_CHARACTERS = [
     "name": "南",
     "tag": "山海经 · 玄武商会",
     "img": "assets/img/avatars/ba_schale_10070.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:niko",
@@ -686,7 +686,7 @@ window.BA_CHARACTERS = [
     "name": "妮可",
     "tag": "SRT · 狐狸小队",
     "img": "assets/img/avatars/ba_schale_10139.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:neru",
@@ -694,7 +694,7 @@ window.BA_CHARACTERS = [
     "name": "妮露",
     "tag": "千年 · 清扫部",
     "img": "assets/img/avatars/ba_schale_10008.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:niya",
@@ -702,7 +702,7 @@ window.BA_CHARACTERS = [
     "name": "尼娅",
     "tag": "百鬼夜行 · 阴阳部",
     "img": "assets/img/avatars/ba_schale_20046.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:noa",
@@ -710,7 +710,7 @@ window.BA_CHARACTERS = [
     "name": "诺亚",
     "tag": "千年 · 研讨会",
     "img": "assets/img/avatars/ba_schale_10052.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:kirara",
@@ -718,7 +718,7 @@ window.BA_CHARACTERS = [
     "name": "绮罗罗",
     "tag": "格黑娜 · 闪闪发光部",
     "img": "assets/img/avatars/ba_schale_10093.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:chiaki",
@@ -726,7 +726,7 @@ window.BA_CHARACTERS = [
     "name": "千明",
     "tag": "格黑娜 · 万魔殿",
     "img": "assets/img/avatars/ba_schale_10107.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:chise",
@@ -734,7 +734,7 @@ window.BA_CHARACTERS = [
     "name": "千世",
     "tag": "百鬼夜行 · 阴阳部",
     "img": "assets/img/avatars/ba_schale_13001.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:chinatsu",
@@ -742,7 +742,7 @@ window.BA_CHARACTERS = [
     "name": "千夏",
     "tag": "格黑娜 · 风纪委员会",
     "img": "assets/img/avatars/ba_schale_26000.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:chihiro",
@@ -750,7 +750,7 @@ window.BA_CHARACTERS = [
     "name": "千寻",
     "tag": "千年 · 真理部",
     "img": "assets/img/avatars/ba_schale_20013.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:akane",
@@ -758,7 +758,7 @@ window.BA_CHARACTERS = [
     "name": "茜",
     "tag": "千年 · 清扫部",
     "img": "assets/img/avatars/ba_schale_13000.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:cherino",
@@ -766,7 +766,7 @@ window.BA_CHARACTERS = [
     "name": "切里诺",
     "tag": "红冬 · 红冬秘书部",
     "img": "assets/img/avatars/ba_schale_10017.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:serina",
@@ -774,7 +774,7 @@ window.BA_CHARACTERS = [
     "name": "芹娜",
     "tag": "三一 · 救护骑士团",
     "img": "assets/img/avatars/ba_schale_26003.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:kotori",
@@ -782,7 +782,7 @@ window.BA_CHARACTERS = [
     "name": "琴里",
     "tag": "千年 · 工程部",
     "img": "assets/img/avatars/ba_schale_16002.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:kotone",
@@ -790,7 +790,7 @@ window.BA_CHARACTERS = [
     "name": "琴音",
     "tag": "奥德赛 · 潜水部",
     "img": "assets/img/avatars/ba_schale_10150.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:aoba",
@@ -798,7 +798,7 @@ window.BA_CHARACTERS = [
     "name": "青叶",
     "tag": "高地 · 物流部",
     "img": "assets/img/avatars/ba_schale_16017.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:hare",
@@ -806,7 +806,7 @@ window.BA_CHARACTERS = [
     "name": "晴",
     "tag": "千年 · 真理部",
     "img": "assets/img/avatars/ba_schale_23003.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:haruna",
@@ -814,7 +814,7 @@ window.BA_CHARACTERS = [
     "name": "晴奈",
     "tag": "格黑娜 · 美食研究会",
     "img": "assets/img/avatars/ba_schale_10002.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:izumi",
@@ -822,7 +822,7 @@ window.BA_CHARACTERS = [
     "name": "泉",
     "tag": "格黑娜 · 美食研究会",
     "img": "assets/img/avatars/ba_schale_10009.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:hiyori",
@@ -830,7 +830,7 @@ window.BA_CHARACTERS = [
     "name": "日和",
     "tag": "阿里乌斯 · 阿里乌斯小队",
     "img": "assets/img/avatars/ba_schale_20017.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:himari",
@@ -838,7 +838,7 @@ window.BA_CHARACTERS = [
     "name": "日鞠",
     "tag": "千年 · 对策委员会",
     "img": "assets/img/avatars/ba_schale_20020.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:hinata",
@@ -846,7 +846,7 @@ window.BA_CHARACTERS = [
     "name": "日向",
     "tag": "三一 · 修女会",
     "img": "assets/img/avatars/ba_schale_10036.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:mimori",
@@ -854,7 +854,7 @@ window.BA_CHARACTERS = [
     "name": "三森",
     "tag": "百鬼夜行 · 修行部",
     "img": "assets/img/avatars/ba_schale_10034.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:saya",
@@ -862,7 +862,7 @@ window.BA_CHARACTERS = [
     "name": "纱绫",
     "tag": "山海经 · 演习部",
     "img": "assets/img/avatars/ba_schale_20002.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:saori",
@@ -870,7 +870,7 @@ window.BA_CHARACTERS = [
     "name": "纱织",
     "tag": "阿里乌斯 · 阿里乌斯小队",
     "img": "assets/img/avatars/ba_schale_10048.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:seia",
@@ -878,7 +878,7 @@ window.BA_CHARACTERS = [
     "name": "圣娅",
     "tag": "三一 · 茶会",
     "img": "assets/img/avatars/ba_schale_10110.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:shigure",
@@ -886,7 +886,7 @@ window.BA_CHARACTERS = [
     "name": "时雨",
     "tag": "红冬 · 227班",
     "img": "assets/img/avatars/ba_schale_10055.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:minori",
@@ -894,7 +894,7 @@ window.BA_CHARACTERS = [
     "name": "实梨",
     "tag": "红冬 · 劳动党",
     "img": "assets/img/avatars/ba_schale_20026.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:shokuhou",
@@ -902,7 +902,7 @@ window.BA_CHARACTERS = [
     "name": "食蜂操祈",
     "tag": "常盘台 · 无所属",
     "img": "assets/img/avatars/ba_schale_10080.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:shun",
@@ -910,7 +910,7 @@ window.BA_CHARACTERS = [
     "name": "瞬",
     "tag": "山海经 · 梅花园",
     "img": "assets/img/avatars/ba_schale_10011.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:momoi",
@@ -918,7 +918,7 @@ window.BA_CHARACTERS = [
     "name": "桃",
     "tag": "千年 · 游戏开发部",
     "img": "assets/img/avatars/ba_schale_13011.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:kirino",
@@ -926,7 +926,7 @@ window.BA_CHARACTERS = [
     "name": "桐乃",
     "tag": "瓦尔基里 · 安全局",
     "img": "assets/img/avatars/ba_schale_13012.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:nozomi",
@@ -934,7 +934,7 @@ window.BA_CHARACTERS = [
     "name": "望",
     "tag": "高地 · 中央控制中心",
     "img": "assets/img/avatars/ba_schale_10118.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:kasumi",
@@ -942,7 +942,7 @@ window.BA_CHARACTERS = [
     "name": "霞",
     "tag": "格黑娜 · 温泉部",
     "img": "assets/img/avatars/ba_schale_10078.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:natsu",
@@ -950,7 +950,7 @@ window.BA_CHARACTERS = [
     "name": "夏",
     "tag": "三一 · 放学后甜点部",
     "img": "assets/img/avatars/ba_schale_10029.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:hibiki",
@@ -958,7 +958,7 @@ window.BA_CHARACTERS = [
     "name": "响",
     "tag": "千年 · 工程部",
     "img": "assets/img/avatars/ba_schale_20000.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:koyuki",
@@ -966,7 +966,7 @@ window.BA_CHARACTERS = [
     "name": "小雪",
     "tag": "千年 · 研讨会",
     "img": "assets/img/avatars/ba_schale_10063.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:kotama",
@@ -974,7 +974,7 @@ window.BA_CHARACTERS = [
     "name": "小玉",
     "tag": "千年 · 真理部",
     "img": "assets/img/avatars/ba_schale_26001.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:saki",
@@ -982,7 +982,7 @@ window.BA_CHARACTERS = [
     "name": "咲",
     "tag": "SRT · 兔子小队",
     "img": "assets/img/avatars/ba_schale_20014.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:kokoro",
@@ -990,7 +990,7 @@ window.BA_CHARACTERS = [
     "name": "心",
     "tag": "奥德赛 · 潜水部",
     "img": "assets/img/avatars/ba_schale_10149.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:kokona",
@@ -998,7 +998,7 @@ window.BA_CHARACTERS = [
     "name": "心奈",
     "tag": "山海经 · 梅花园",
     "img": "assets/img/avatars/ba_schale_10050.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:shunling",
@@ -1006,7 +1006,7 @@ window.BA_CHARACTERS = [
     "name": "雪玲",
     "tag": "山海经 · 梅花园",
     "img": "assets/img/avatars/ba_schale_10144.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:meru",
@@ -1014,7 +1014,7 @@ window.BA_CHARACTERS = [
     "name": "芽瑠",
     "tag": "红冬 · 知识解放战线",
     "img": "assets/img/avatars/ba_schale_10075.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:atsuko",
@@ -1022,7 +1022,7 @@ window.BA_CHARACTERS = [
     "name": "亚津子",
     "tag": "阿里乌斯 · 阿里乌斯小队",
     "img": "assets/img/avatars/ba_schale_10042.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:ako",
@@ -1030,7 +1030,7 @@ window.BA_CHARACTERS = [
     "name": "亚子",
     "tag": "格黑娜 · 风纪委员会",
     "img": "assets/img/avatars/ba_schale_20008.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:ichika",
@@ -1038,7 +1038,7 @@ window.BA_CHARACTERS = [
     "name": "一花",
     "tag": "三一 · 正义实现委员会",
     "img": "assets/img/avatars/ba_schale_10077.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:ibuki",
@@ -1046,7 +1046,7 @@ window.BA_CHARACTERS = [
     "name": "伊吹",
     "tag": "格黑娜 · 万魔殿",
     "img": "assets/img/avatars/ba_schale_16014.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:iroha",
@@ -1054,7 +1054,7 @@ window.BA_CHARACTERS = [
     "name": "伊吕波",
     "tag": "格黑娜 · 万魔殿",
     "img": "assets/img/avatars/ba_schale_20016.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:iori",
@@ -1062,7 +1062,7 @@ window.BA_CHARACTERS = [
     "name": "伊织",
     "tag": "格黑娜 · 风纪委员会",
     "img": "assets/img/avatars/ba_schale_10006.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:sakurako",
@@ -1070,7 +1070,7 @@ window.BA_CHARACTERS = [
     "name": "樱子",
     "tag": "三一 · 修女会",
     "img": "assets/img/avatars/ba_schale_10061.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:ui",
@@ -1078,7 +1078,7 @@ window.BA_CHARACTERS = [
     "name": "忧",
     "tag": "三一 · 图书部",
     "img": "assets/img/avatars/ba_schale_10035.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:yuzu",
@@ -1086,7 +1086,7 @@ window.BA_CHARACTERS = [
     "name": "柚子",
     "tag": "千年 · 游戏开发部",
     "img": "assets/img/avatars/ba_schale_10018.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:misaka",
@@ -1094,7 +1094,7 @@ window.BA_CHARACTERS = [
     "name": "御坂美琴",
     "tag": "常盘台 · 无所属",
     "img": "assets/img/avatars/ba_schale_10079.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:otogi",
@@ -1102,7 +1102,7 @@ window.BA_CHARACTERS = [
     "name": "御伽",
     "tag": "SRT · 狐狸小队",
     "img": "assets/img/avatars/ba_schale_16020.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:tsukuyo",
@@ -1110,7 +1110,7 @@ window.BA_CHARACTERS = [
     "name": "月咏",
     "tag": "百鬼夜行 · 忍术研究部",
     "img": "assets/img/avatars/ba_schale_10040.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:mashiro",
@@ -1118,7 +1118,7 @@ window.BA_CHARACTERS = [
     "name": "真白",
     "tag": "三一 · 正义实现委员会",
     "img": "assets/img/avatars/ba_schale_20003.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:maki",
@@ -1126,7 +1126,7 @@ window.BA_CHARACTERS = [
     "name": "真纪",
     "tag": "千年 · 真理部",
     "img": "assets/img/avatars/ba_schale_10007.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:marina",
@@ -1134,7 +1134,7 @@ window.BA_CHARACTERS = [
     "name": "真里奈",
     "tag": "红冬 · 红冬秘书部",
     "img": "assets/img/avatars/ba_schale_10037.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:makoto",
@@ -1142,7 +1142,7 @@ window.BA_CHARACTERS = [
     "name": "真琴",
     "tag": "格黑娜 · 万魔殿",
     "img": "assets/img/avatars/ba_schale_20033.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:shimiko",
@@ -1150,7 +1150,7 @@ window.BA_CHARACTERS = [
     "name": "志美子",
     "tag": "三一 · 图书部",
     "img": "assets/img/avatars/ba_schale_26004.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:juri",
@@ -1158,7 +1158,7 @@ window.BA_CHARACTERS = [
     "name": "朱莉",
     "tag": "格黑娜 · 供给部",
     "img": "assets/img/avatars/ba_schale_26002.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:nagisa",
@@ -1166,7 +1166,7 @@ window.BA_CHARACTERS = [
     "name": "渚",
     "tag": "三一 · 茶会",
     "img": "assets/img/avatars/ba_schale_20024.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:yukari",
@@ -1174,7 +1174,7 @@ window.BA_CHARACTERS = [
     "name": "紫",
     "tag": "百鬼夜行 · 百花缭乱",
     "img": "assets/img/avatars/ba_schale_10081.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:saten",
@@ -1182,7 +1182,7 @@ window.BA_CHARACTERS = [
     "name": "佐天泪子",
     "tag": "佐久川 · 无所属",
     "img": "assets/img/avatars/ba_schale_26011.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:tsumugi",
@@ -1190,7 +1190,7 @@ window.BA_CHARACTERS = [
     "name": "䌷",
     "tag": "狂猎 · 神秘学研究会",
     "img": "assets/img/avatars/ba_schale_10152.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:urara",
@@ -1198,7 +1198,7 @@ window.BA_CHARACTERS = [
     "name": "ウララ",
     "tag": "狂猎 · 艺术联盟",
     "img": "assets/img/avatars/ba_schale_20064.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:manami",
@@ -1206,7 +1206,7 @@ window.BA_CHARACTERS = [
     "name": "マナミ",
     "tag": "狂猎 · 艺术联盟",
     "img": "assets/img/avatars/ba_schale_10154.webp",
-    "ai": false
+    "ai": true
   },
   {
     "id": "ba:rana",
@@ -1214,7 +1214,7 @@ window.BA_CHARACTERS = [
     "name": "ラナ",
     "tag": "红冬 · 183班",
     "img": "assets/img/avatars/ba_schale_26017.webp",
-    "ai": false
+    "ai": true
   }
 ];
 window.BA_SKIN_SETS = {

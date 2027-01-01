@@ -1,4 +1,4 @@
-# 好友与空间（Altalk 0.9.5）
+# 好友与空间（Altalk 0.9.6）
 
 Altalk 的跨账户社交数据全部保存在 CHRS 后端 MySQL；请求使用 Altalk 的 CHRS OAuth access token（`Authorization: Bearer <token>`），经过 `EnsureAltalkOAuth` 中间件解析出当前用户。
 

@@ -1,7 +1,7 @@
 # Altalk · 多游戏角色聊天与剧情创作工具
 
 > 把不同作品里的角色放进同一个聊天壳里。群聊手动写台词，私聊让 DeepSeek / Agnes 等模型用角色口吻回复。   
-> 当前是 **0.9.5 预览版**：CHRS OAuth 登录 + 11 个圈子 / 849 位角色（全部带角色卡）+ 角色卡库与总管理员审核 + 两套聊天 UI 风格（Momotalk / Altalk）即时切换 + 群聊（可增删成员）+ AI 私聊（支持 Agnes 海外源 / 国内源分别配置）+ 对话视频生成（可选头尾与 UI 风格）+ **好友（跨账户私信 + 关注 / 粉丝，2 秒热更新）** + **空间（发布图文内容、从对话选段作为 canvas 二创附件，8 秒热更新）** + **Altalk 暖色外壳统一** + **紫色 / 橙色 Contributor 徽章与站长授予 Altalk 管理员** + 本地 Go 编写的 OpenAI 兼容代理，桌面端使用 **MyGo** 框架，并提供 Windows 安装包。
+> 当前是 **0.9.6 预览版**：CHRS OAuth 登录 + 11 个圈子 / 849 位角色（全部带角色卡，且全部接入 AI 私聊）+ 角色卡库（含人物关系与角色守则）与总管理员审核 + 两套聊天 UI 风格（Momotalk / Altalk）即时切换 + 群聊（可增删成员）+ AI 私聊（支持 Agnes 海外源 / 国内源分别配置）+ 对话视频生成（可选头尾与 UI 风格）+ **好友（跨账户私信 + 关注 / 粉丝，2 秒热更新）** + **空间（发布图文内容、从对话选段作为 canvas 二创附件，8 秒热更新）** + **Altalk 暖色外壳统一** + **紫色 / 橙色 Contributor 徽章与站长授予 Altalk 管理员** + 本地 Go 编写的 OpenAI 兼容代理，桌面端使用 **MyGo** 框架，并提供 Windows 安装包。
 
 ![群聊与左上角导航](docs/screenshots/nav-groups.png)
 
@@ -21,7 +21,7 @@
 
 从 [GitHub Releases](https://github.com/CHR-Mxxx/Altalk/releases) 下载：
 
-- `altalk-setup-0.9.5-amd64.exe`：Windows x64 安装版。
+- `altalk-setup-0.9.6-amd64.exe`：Windows x64 安装版。
 
 桌面版已从 Electron 改为 **MyGo**（Go + 系统 WebView2）框架，并内置 Altalk 静态服务（`127.0.0.1:5180`，前端资源嵌入可执行文件）和用 Go 重写的 AI 代理 / 录像保存服务（`127.0.0.1:5190`），不需要再手动执行 `python -m http.server` 或 `go run ./cmd/altalk-server`。**CHRS 登录仍然需要本机可访问 CHRS 服务**（默认 `http://127.0.0.1:5173` 前端、`http://127.0.0.1:5050/api` 后端）；如果 CHRS 部署在别处，可以手动创建 `%APPDATA%\Altalk\altalk.config.json` 配置：
 
@@ -42,7 +42,7 @@ go run .                      # 直接以桌面窗口运行（开发）
 go tool mygo build            # 生成 Windows 可执行文件与安装包到 dist/windows-amd64/
 ```
 
-`go tool mygo` 已在 `go.mod` 的 tool 依赖中声明，首次运行会自动下载。产物为 `dist/windows-amd64/Altalk.exe` 与 `dist/windows-amd64/altalk-setup-0.9.5-amd64.exe`。
+`go tool mygo` 已在 `go.mod` 的 tool 依赖中声明，首次运行会自动下载。产物为 `dist/windows-amd64/Altalk.exe` 与 `dist/windows-amd64/altalk-setup-0.9.6-amd64.exe`。
 
 ![MyGo 桌面版](docs/screenshots/desktop-mygo.png)
 
@@ -111,14 +111,15 @@ python -m http.server 5180 --bind 127.0.0.1
 
 ### 角色卡库（管理员编辑 / 总管理员审核）
 
-- 每位角色都有一张**角色卡**：基本信息（别名、身份、所属、首次登场、背景简介）、**角色性格**与多条**保留语句**（话题 / 关键词 / 遇到该话题时的代表台词）。849 位角色全部带卡。
-- 角色卡会进入 AI 私聊的 system prompt：AI 按卡上的身份、性格与保留语句回复；保留语句在对话涉及对应话题时自然说出。
+- 每位角色都有一张**角色卡**：基本信息（别名、身份、所属、首次登场、背景简介）、**人物关系**、**角色性格**与多条**保留语句**（话题 / 关键词 / 遇到该话题时的代表台词）。849 位角色全部带卡。
+- **人物关系**把角色与其他角色连接起来：每条关系包含关联角色、关系名称和说明，在角色卡里可以直接点进对方的角色卡；AI 对话时只在低概率、与关系相关的话题或举例时自然带入，不会每句话都提。
+- 角色卡会进入 AI 私聊的 system prompt，并附带 5 条**角色卡守则**：不更改角色信息、不篡改性格、特定话题保留语句优先且不自主发挥、人物关系只在极少情况下穿插、可调整表达和同义词但不改变原意。
 - 入口：左侧「我 → 角色卡库」、聊天右上角菜单「角色卡库」。
 - 身份与权限（存在 CHRS `users.altalk_role`，由后端校验）：
   - **普通用户**：查看角色卡。
-  - **管理员**：可以编辑角色卡（基本信息、性格、增删/修改保留语句）并「提交审核」。提交后等待总管理员批准；同一角色由同一管理员可继续编辑待审核内容；其他管理员不能同时提交该角色。
+  - **管理员**：可以编辑角色卡（基本信息、人物关系、性格、增删/修改保留语句）并「提交审核」。提交后等待总管理员批准；同一角色由同一管理员可继续编辑待审核内容；其他管理员不能同时提交该角色。
   - **总管理员**（全站唯一）：拥有管理员能力，并在卡库顶部看到「待审核 N」页签，可查看提交人、提交内容，选择「通过并发布」或「驳回」。通过后线上生效，AI 私聊立即使用新卡。
-- 升级前已存在的 19 个 CHRS 账号都获得了管理员身份（18 个 `admin`，原有 `site_owner` 账号 1 个 `super_admin`）；之后新注册账号默认为普通用户。
+- 站长（`CHR_Mxxx-`）固定为 Altalk 总管理员；其他 CHRS 账号默认为普通用户，站长可在 CHRS 站长页授予或撤销某人的 Altalk 管理员身份。
 - 已发布卡与待审核修改保存在 CHRS 后端 MySQL；静态种子卡在 `assets/js/cards.js`，修改必须通过审核，不会直接改静态文件。
 - 详细结构与接口见 [docs/cards.md](docs/cards.md)。
 
@@ -196,12 +197,10 @@ python -m http.server 5180 --bind 127.0.0.1
 
 - 左侧「联系人」Tab：作品分组 → 角色列表，点角色进入右侧 AI 私聊。
 - 角色第一次点开时才创建会话，不会预生成 849 个空对话。
-- **433 位**角色已接入 AI；其余 **416 位**（主要是 BA 冷门角色与部分番剧角色）统一标「敬请期待」，点开只提示、不创建 AI 会话（角色卡仍可查看）。群聊仍可手动选择这些角色发言。
+- **全部 849 位**角色都已有足够的角色卡数据并接入 AI 私聊，不再有「敬请期待」拦截；群聊仍可手动选择角色发言。
 - AI 回复保存在本机，群聊永远不会调用 AI。
 - **24 位 Minecraft YouTuber 角色始终用英文（English）回答**，无论用户用中文还是英文提问、也无论角色卡本身是中文；12 位模组生物/人角色不受此限制。
 - 支持角色口吻 system prompt、流式前的 typing 状态、失败提示和接口配置。
-
-![敬请期待角色](docs/screenshots/coming-soon.png)
 
 ### 好友（跨账户私信 + 关注 / 粉丝）
 
@@ -237,25 +236,25 @@ python -m http.server 5180 --bind 127.0.0.1
 
 ### 数据
 
-11 个圈子 / 849 位角色（433 位可 AI，416 位标「敬请期待」）：
+11 个圈子 / 849 位角色（全部可 AI）：
 
 | 分区 | 可 AI / 总数 | 来源 |
 |---|---:|---|
-| 蔚蓝档案 | 21 / 152 | SchaleDB |
-| 原神 | 51 / 104 | Enka Network |
-| 崩坏：星穹铁道 | 38 / 68 | StarRailRes |
-| Fate/Grand Order | 26 / 79 | Atlas Academy |
-| 明日方舟 | 13 / 79 | Aceship |
-| Vocaloid | 15 / 26 | AniList / Kitsu / MinecraftSkins |
+| 蔚蓝档案 | 152 / 152 | SchaleDB |
+| 原神 | 104 / 104 | Enka Network |
+| 崩坏：星穹铁道 | 68 / 68 | StarRailRes |
+| Fate/Grand Order | 79 / 79 | Atlas Academy |
+| 明日方舟 | 79 / 79 | Aceship |
+| Vocaloid | 26 / 26 | AniList / Kitsu / MinecraftSkins |
 | Minecraft YouTuber | 24 / 24 | mc-heads / Verity 皮肤 |
 | 模组生物/人 | 12 / 12 | 都市传说、突变生物、Verity 变体 |
 | Project SEKAI | 20 / 20 | 官方立绘 |
-| 热门番剧 | 33 / 105 | AniList / Kitsu |
+| 热门番剧 | 105 / 105 | AniList / Kitsu |
 | 东方Project | 179 / 179 | THBWiki 官方角色列表 |
 | 酒鬼女神的酒诡 | 1 / 1 | Steam 商店页 / 官方设定 |
 
 Minecraft 分类共 36 位：24 位 YouTuber + 12 位模组生物/人。Verity 变体包括 **Verity、Falsity、Lovity、Zoria**。
-新增的 416 位里，非 BA 角色用首字 + 游戏色占位；BA 已换成 SchaleDB 的真实立绘。
+部分冷门非 BA 角色仍使用首字 + 游戏色占位头像；BA 已换成 SchaleDB 的真实立绘。
 
 ### 东方Project
 
@@ -274,7 +273,7 @@ Minecraft 分类共 36 位：24 位 YouTuber + 12 位模组生物/人。Verity �
 - 数据源为 **SchaleDB**（`lonqie/SchaleDB` 的 `data/cn/students.json`），立绘取 `schaledb.com/images/student/collection/{Id}.webp`。
 - 284 个学生条目按 `PathName` 基础名合并成 **152 位基础角色 / 105 组换皮**；同一角色的不同换皮只占一个联系人。
 - 群聊里把鼠标停在一个有换皮的角色头像上 **650ms**，会弹出「默认 / 泳装 / 临战」等换皮选项；选择后会记住，并在头像角上标出当前换皮。
-- 换皮表在 `assets/js/ba-schale.js`（由 `scripts/build-ba-schale.js` 生成）；21 位原有角色保留 AI，其余 BA 角色标「敬请期待」。
+- 换皮表在 `assets/js/ba-schale.js`（由 `scripts/build-ba-schale.js` 生成）；152 位 BA 角色全部接入 AI。
 - 重新生成：`node scripts/build-ba-schale.js`（会下载缺失立绘并重建 JS）。
 
 ![群聊头像换皮](docs/screenshots/ba-skins.png)
@@ -307,7 +306,7 @@ assets/
   js/ba-schale.js   # SchaleDB 蔚蓝档案角色 / 换皮表
   js/roster.js      # Vocaloid / MCYT / PJSK / 番剧扩展
   js/mcyt.js        # MCYT 与模组角色补充
-  js/roster-more.js # 补全角色（未接入 AI，显示「敬请期待」）
+  js/roster-more.js # 补全角色（全部已接入 AI）
   js/touhou.js      # 东方Project 179 位角色（THBWiki 官方角色列表）
   js/wine.js        # 酒鬼女神的酒诡：梵·醺儿
   js/cards.js       # 849 位角色的静态种子角色卡
@@ -343,9 +342,9 @@ docs/
 { id: 'xx:coming', game: 'xx', name: '角色名', tag: '作品 · 阵营', img: '', ai: false }
 ```
 
-`ai: false` 会显示「敬请期待」，点开只提示、不创建 AI 会话；`img: ''` 会自动用名字首字 + 游戏色占位。新圈子仍在 `data.js` 的 `GAMES` 里加 `{ id, name, short, color, soft, header, source }`。
+`ai: false` 目前不再用于任何现有角色（849 位全部可 AI）；如果以后某个角色确实数据不足，仍可设为 `false` 显示「敬请期待」并阻止创建 AI 会话。`img: ''` 会自动用名字首字 + 游戏色占位。新圈子仍在 `data.js` 的 `GAMES` 里加 `{ id, name, short, color, soft, header, source }`。
 
-角色卡在 `assets/js/cards.js`（`window.ALTALK_CARDS`，按角色 id 存 `{ basic, personality, lines }`）。新角色至少要补一条静态种子卡才能通过卡库查看；日常修改角色卡请走管理员编辑 → 总管理员审核，不要手改这个文件。
+角色卡在 `assets/js/cards.js`（`window.ALTALK_CARDS`，按角色 id 存 `{ basic, personality, relationships, lines }`）。新角色至少要补一条静态种子卡才能通过卡库查看；日常修改角色卡请走管理员编辑 → 总管理员审核，不要手改这个文件。
 
 ## 素材与声明
 

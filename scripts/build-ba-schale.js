@@ -21,12 +21,6 @@ const OUT_JS = path.join(ROOT, 'assets', 'js', 'ba-schale.js');
 const DATA_URL = 'https://raw.githubusercontent.com/lonqie/SchaleDB/main/data/cn/students.json';
 const IMAGE_BASE = 'https://schaledb.com/images/student';
 
-const AI_IDS = new Set([
-  'hoshino', 'shiroko', 'serika', 'nonomi', 'ayane', 'yuuka', 'hina', 'aris',
-  'aru', 'koharu', 'mika', 'azusa', 'hanako', 'mutsuki', 'haruka', 'kayoko',
-  'izuna', 'wakamo', 'sena', 'toki', 'hifumi',
-]);
-
 const SCHOOLS = {
   Abydos: '阿拜多斯', Gehenna: '格黑娜', Millennium: '千年', Trinity: '三一',
   Shanhaijing: '山海经', Hyakkiyako: '百鬼夜行', RedWinter: '红冬', SRT: 'SRT',
@@ -186,7 +180,7 @@ async function main() {
       name,
       tag: tagOf(canonical),
       img: imagePath(canonical.Id),
-      ai: AI_IDS.has(key),
+      ai: true,
       _skins: skins,
       _baseId: canonical.Id,
     };

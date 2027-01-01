@@ -723,7 +723,7 @@
             .map((c) => {
               const existing = sessionOfChar(c.id);
               const badge = existing && existing.unread ? `<span class="badge">${existing.unread > 99 ? '99+' : existing.unread}</span>` : '';
-              const isAi = c.ai !== false;
+              const isAi = isAiAvailable(c);
               const tag = isAi ? '<span class="ai-tag">AI</span>' : '<span class="ai-tag soon">敬请期待</span>';
               return `<button class="contact-row ${isAi ? '' : 'is-soon'}" data-action="open-char" data-char="${c.id}">
                 ${avatarHTML(c, 'sq av-40')}
@@ -836,7 +836,7 @@
       <button class="settings-row" data-action="about">
         <span class="settings-icon">${icon('i-info')}</span>
         <span class="settings-label">关于 Altalk</span>
-        <span class="settings-value">0.9.5</span>
+        <span class="settings-value">0.9.6</span>
         ${icon('i-chevron', 'chev')}
       </button>
       <button class="settings-row danger" data-action="reset">
@@ -2833,6 +2833,29 @@
     return staticCards[id] || null;
   }
 
+  function cardHasEnoughData(card) {
+    if (!card) return false;
+    const basic = card.basic || {};
+    const identity = String(basic.identity || '').trim();
+    const bio = String(basic.bio || '').trim();
+    const personality = String(card.personality || '').trim();
+    const lines = Array.isArray(card.lines)
+      ? card.lines.filter((l) => l && String(l.topic || '').trim() && String(l.line || '').trim().length >= 4)
+      : [];
+    return !!(identity && bio && personality.length >= 20 && lines.length >= 1);
+  }
+
+  function isAiAvailable(c) {
+    return !!(c && cardHasEnoughData(cardFor(c.id)));
+  }
+
+  const CARD_RULES = `【角色卡守则】
+1. 角色信息不更改。
+2. 角色性格不篡改。
+3. 特定话题保留语句优先，不自主发挥。
+4. 人物关系可穿插在人物举例子的时候，但也不要一直提人物关系；只有极小的概率，在部分日常回答或与人物关系相关的问题中才用到。
+5. 不要过于死板：可以改变角色信息、性格、人物关系的表达，也可以把特定语句中的部分词换成同义词，但不要改变原意。`;
+
   function pendingRevisionOf(id) {
     return (state.cardPending || []).find((r) => r.char_id === id && r.status === 'pending') || null;
   }
@@ -2848,6 +2871,14 @@
         bio: basic.bio || ''
       },
       personality: (src && src.personality) || '',
+      relationships: Array.isArray(src && src.relationships)
+        ? src.relationships.map((r) => ({
+            target: (r && r.target) || '',
+            name: (r && r.name) || '',
+            relation: (r && r.relation) || '',
+            note: (r && r.note) || ''
+          }))
+        : [],
       lines: Array.isArray(src && src.lines)
         ? src.lines.map((l) => ({
             topic: (l && l.topic) || '',
@@ -2869,6 +2900,15 @@
         bio: clean(data.basic.bio, 600)
       },
       personality: clean(data.personality, 800),
+      relationships: (data.relationships || [])
+        .map((r) => ({
+          target: clean(r.target, 80),
+          name: clean(r.name, 80),
+          relation: clean(r.relation, 80),
+          note: clean(r.note, 300)
+        }))
+        .filter((r) => (r.target || r.name) && r.relation)
+        .slice(0, 12),
       lines: (data.lines || [])
         .map((l) => ({
           topic: clean(l.topic, 80),
@@ -2895,6 +2935,17 @@
     if (basic.affiliation) parts.push('所属：' + basic.affiliation);
     if (basic.bio) parts.push('背景：' + basic.bio);
     if (card.personality) parts.push('性格与说话风格：' + card.personality);
+    const relationships = Array.isArray(card.relationships)
+      ? card.relationships.filter((r) => r && (r.target || r.name) && r.relation).slice(0, 12)
+      : [];
+    if (relationships.length) {
+      parts.push('【人物关系】以下关系只在相关话题或合适的举例中自然提及，不要反复主动强调：');
+      relationships.forEach((r, i) => {
+        const target = CHAR_MAP[r.target];
+        const name = (target && target.name) || r.name || r.target;
+        parts.push(`${i + 1}. ${name}｜${r.relation}${r.note ? '｜' + r.note : ''}`);
+      });
+    }
     if (Array.isArray(card.lines) && card.lines.length) {
       parts.push('以下是这个角色在特定话题下的“保留语句”。当对话涉及对应话题或关键词时，自然地说出这条保留语句（可融入语境、不必逐字照抄，也不要无缘无故主动列出）：');
       card.lines.forEach((l, i) => {
@@ -3095,7 +3146,7 @@
     const g = gameOf(c);
     let prompt = `你在 Altalk 里扮演《${c.section || g.name}》的角色「${c.name}」。角色资料：${c.tag}。请始终用第一人称、符合角色性格和说话习惯地回复，像即时聊天一样自然简短（通常 1-3 句），不要使用 Markdown，不要解释你是 AI，也不要复述用户的整句话。`;
     const cardText = buildCardPrompt(cardFor(c.id));
-    if (cardText) prompt += '\n\n' + cardText;
+    if (cardText) prompt += '\n\n' + cardText + '\n\n' + CARD_RULES;
     if (isMinecraftYoutuber(c)) {
       prompt += '\n\n【语言要求】请始终只用英文（English）回复，不要出现任何中文。无论用户用中文还是英文提问、无论角色卡资料是中文，都要用自然的英文表达；角色卡里的中文保留语句请先翻译成英文再自然使用。';
     }
@@ -5220,8 +5271,8 @@
     if (!s) {
       const c = CHAR_MAP[charId];
       if (!c) return;
-      if (c.ai === false) {
-        toast(`${c.name} 暂未接入 AI，敬请期待。`);
+      if (!isAiAvailable(c)) {
+        toast(`${c.name} 的角色卡数据还不够，暂未接入 AI。`);
         return;
       }
       s = {
@@ -5298,10 +5349,27 @@
     if (field === 'topic' || field === 'line') line[field] = t.value;
   }
 
+  function onCardRelationInput(t) {
+    if (!state.cardEdit || !state.cardEdit.data) return;
+    const rel = (state.cardEdit.data.relationships || [])[Number(t.dataset.index)];
+    if (!rel) return;
+    const field = t.dataset.cardRel;
+    if (field === 'target') {
+      rel.target = t.value || '';
+      const target = CHAR_MAP[rel.target];
+      rel.name = target ? target.name : '';
+      return;
+    }
+    if (field === 'relation' || field === 'note') rel[field] = t.value;
+  }
+
   function cardSectionsHTML(data, opts) {
     const o = opts || {};
     const b = (data && data.basic) || {};
     const lines = Array.isArray(data && data.lines) ? data.lines : [];
+    const relationships = Array.isArray(data && data.relationships)
+      ? data.relationships.filter((r) => r && (r.target || r.name) && r.relation).slice(0, 12)
+      : [];
     const aliases = Array.isArray(b.aliases) ? b.aliases.filter(Boolean) : [];
     const meta = [];
     if (aliases.length) {
@@ -5332,6 +5400,25 @@
           meta.length
             ? `<div class="card-meta">${meta.join('')}</div>`
             : `<div class="card-empty-inline">还没有填写基本信息。</div>`
+        }
+      </section>
+      <section class="card-section card-relations-section">
+        <h4>人物关系<em>${relationships.length} 条</em></h4>
+        ${
+          relationships.length
+            ? `<div class="card-relations">${relationships
+                .map((r) => {
+                  const target = CHAR_MAP[r.target];
+                  const name = (target && target.name) || r.name || r.target || '未知角色';
+                  const inner = `<span class="card-relation-copy"><span class="card-relation-top"><b>${esc(name)}</b><span class="card-relation-rel">${esc(r.relation)}</span></span>${
+                    r.note ? `<span class="card-relation-note">${esc(r.note)}</span>` : ''
+                  }</span>`;
+                  return target
+                    ? `<button type="button" class="card-relation" data-action="open-card" data-char="${esc(r.target)}">${avatarHTML(target, 'av-32')}${inner}<span class="card-relation-jump">查看</span></button>`
+                    : `<div class="card-relation is-static">${inner}</div>`;
+                })
+                .join('')}</div>`
+            : `<div class="card-empty-inline">还没有填写人物关系。</div>`
         }
       </section>
       <section class="card-section">
@@ -5368,7 +5455,10 @@
     const matched = all.filter((c) => {
       if (!q) return true;
       const card = cardFor(c.id);
-      const txt = [c.name, c.tag, c.id, c.section, card && card.basic && card.basic.identity, ...((card && card.basic && card.basic.aliases) || [])]
+      const relText = ((card && card.relationships) || [])
+        .map((r) => [r.name, r.relation, r.target && CHAR_MAP[r.target] ? CHAR_MAP[r.target].name : ''].filter(Boolean).join(' '))
+        .join(' ');
+      const txt = [c.name, c.tag, c.id, c.section, card && card.basic && card.basic.identity, ...((card && card.basic && card.basic.aliases) || []), relText]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
@@ -5481,7 +5571,7 @@
           <div class="modal-head">
             <div>
               <div class="modal-title">角色卡 · ${esc(c.name)}</div>
-              <div class="modal-sub">角色基本信息、性格与特定话题的保留语句</div>
+              <div class="modal-sub">角色基本信息、人物关系、性格与特定话题的保留语句</div>
             </div>
             <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
           </div>
@@ -5490,7 +5580,7 @@
               ${avatarHTML(c, 'av-64')}
               <div class="card-view-id">
                 <div class="card-view-name"><b>${esc(c.name)}</b><span class="game-pill" style="--gc:${g.color};--gc-soft:${g.soft}">${esc(g.name)}</span>${
-                  c.ai !== false ? '<span class="mode-badge ai">AI 可用</span>' : '<span class="mode-badge no-ai">敬请期待</span>'
+                  isAiAvailable(c) ? '<span class="mode-badge ai">AI 可用</span>' : '<span class="mode-badge no-ai">敬请期待</span>'
                 }</div>
                 <div class="card-view-tag">${esc(c.tag || '')}</div>
               </div>
@@ -5526,6 +5616,37 @@
     const d = edit.data || {};
     const b = d.basic || {};
     const lines = Array.isArray(d.lines) ? d.lines : [];
+    const relationships = Array.isArray(d.relationships) ? d.relationships : [];
+    const sortedChars = CHARACTERS.slice().sort(
+      (a, b2) => String(a.game).localeCompare(String(b2.game)) || String(a.name).localeCompare(String(b2.name), 'zh-CN')
+    );
+    const relRows = relationships
+      .map((r, i) => {
+        const selected = r.target || '';
+        const known = selected && CHAR_MAP[selected];
+        const opts =
+          `<option value="">选择角色…</option>` +
+          (selected && !known ? `<option value="${esc(selected)}" selected>${esc(r.name || selected)}</option>` : '') +
+          sortedChars
+            .map((c) => `<option value="${esc(c.id)}"${c.id === selected ? ' selected' : ''}>${esc(c.name)} · ${esc(gameOf(c).short || c.game)}</option>`)
+            .join('');
+        return `<div class="card-rel-edit">
+          <div class="card-rel-edit-head">
+            <span><b>人物关系 ${i + 1}</b></span>
+            <button type="button" class="mini-btn danger" data-action="card-remove-rel" data-index="${i}">移除</button>
+          </div>
+          <div class="card-edit-grid">
+            <label class="card-field"><span>关联角色</span><select data-card-rel="target" data-index="${i}">${opts}</select></label>
+            <label class="card-field"><span>关系 <em>必填</em></span><input type="text" data-card-rel="relation" data-index="${i}" value="${esc(
+              r.relation || ''
+            )}" maxlength="80" placeholder="例如：同伴 / 师徒 / 宿敌"></label>
+          </div>
+          <label class="card-field"><span>关系说明 <em>可选</em></span><textarea rows="2" data-card-rel="note" data-index="${i}" maxlength="300" placeholder="补充两人之间的具体关系">${esc(
+            r.note || ''
+          )}</textarea></label>
+        </div>`;
+      })
+      .join('');
     const lineRows = lines
       .map(
         (l, i) => `<div class="card-line-edit">
@@ -5583,6 +5704,15 @@
               <label class="card-field"><span>性格与说话方式 <em>必填</em></span><textarea rows="4" maxlength="800" data-card-field="personality" placeholder="描述角色的性格、语气与说话习惯">${esc(
                 d.personality || ''
               )}</textarea></label>
+            </section>
+            <section class="card-edit-section">
+              <div class="card-edit-section-head">
+                <h4>人物关系 <em>最多 12 条</em></h4>
+                <button type="button" class="mini-btn card-add-line-btn" data-action="card-add-rel">${icon('i-plus')}添加关系</button>
+              </div>
+              <div class="card-edit-rels">${
+                relRows || `<div class="card-empty-inline">还没有填写人物关系，点右上角「添加关系」。</div>`
+              }</div>
             </section>
             <section class="card-edit-section">
               <div class="card-edit-section-head">
@@ -6248,13 +6378,13 @@
           <div class="modal-head">
             <div>
               <div class="modal-title">关于 Altalk</div>
-              <div class="modal-sub">Preview 0.9.5</div>
+              <div class="modal-sub">Preview 0.9.6</div>
             </div>
             <button class="modal-close" data-action="close-modal" aria-label="关闭">${icon('i-x')}</button>
           </div>
           <div class="modal-body about-body">
             <p>Altalk 是一个多作品角色聊天与剧情创作工具。先选角色，再写对话，最后导出成可以分享的图或视频。</p>
-            <p>当前版本是 <b>0.9.5 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
+            <p>当前版本是 <b>0.9.6 预览版</b>，已经把多作品角色库、群聊、AI 私聊与 MomoTalk 风格编辑跑通了</p>
             <ul class="about-list">
               ${GAMES.map((g) => `<li style="--gc:${g.color}"><span class="swatch"></span>${esc(g.name)}<b>${esc(g.source)}</b></li>`).join('')}
             </ul>
@@ -6369,7 +6499,7 @@
         <p><b>M3 · 可动</b>：时间轴播放器、视频 / GIF 导出、BGM 与音效。</p>
         <p><b>M4 · 可扩展</b>：AI 剧本工坊、更多游戏数据包、桌面与移动端打包。</p>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Preview 0.9.5 · 仅本地保存</div>
+      <div class="version-row"><span class="version-dot"></span>Preview 0.9.6 · 仅本地保存</div>
     </div></div>`;
   }
 
@@ -6402,7 +6532,7 @@
       <div class="about-block">
         <p>立绘与角色数据来自公开资料站：Kivo / BlueArcbox（蔚蓝档案）、Enka Network（原神）、StarRailRes（星穹铁道）、Atlas Academy（FGO）、Aceship（明日方舟）、AniList / Kitsu（Vocaloid 与番剧）、SEGA 官方素材（PJSK）、mc-heads / Minotar（MC）。</p>
         <p>角色形象、名称与相关设定版权归各作品及权利方所有。Altalk 是非官方同人工具，仅供学习交流，禁止商业使用。</p>
-        <p>当前是 <b>0.9.5 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
+        <p>当前是 <b>0.9.6 预览版</b>，数据与交互仍会调整。清除浏览器站点数据会一并删除本地对话。</p>
       </div>
       <div class="pill-row">
         <span class="pill">Vanilla JS</span>
@@ -6410,7 +6540,7 @@
         <span class="pill">Local-first</span>
         <span class="pill">Blueaka</span>
       </div>
-      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.9.5 · 2026.12</div>
+      <div class="version-row"><span class="version-dot"></span>Altalk Preview 0.9.6 · 2026.12</div>
     </div></div>`;
   }
 
@@ -6546,7 +6676,7 @@
             </div>
             <div class="auth-quote">「老师，今天也一起偷懒吧。」<span>— 星野 · 阿拜多斯</span></div>
           </div>
-          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.9.5</span></div>
+          <div class="auth-visual-foot"><span>非官方同人工具</span><span>Preview 0.9.6</span></div>
         </aside>
 
         <main class="auth-panel">
@@ -7517,6 +7647,28 @@
         renderOverlay();
         break;
       }
+      case 'card-add-rel': {
+        if (!state.cardEdit) break;
+        if (!Array.isArray(state.cardEdit.data.relationships)) state.cardEdit.data.relationships = [];
+        if (state.cardEdit.data.relationships.length >= 12) {
+          toast('最多 12 条人物关系');
+          break;
+        }
+        state.cardEdit.data.relationships.push({ target: '', name: '', relation: '', note: '' });
+        renderOverlay();
+        const rows = $$('.card-rel-edit');
+        const last = rows[rows.length - 1];
+        if (last && last.scrollIntoView) last.scrollIntoView({ block: 'nearest' });
+        const firstInput = last && last.querySelector('select');
+        if (firstInput) firstInput.focus();
+        break;
+      }
+      case 'card-remove-rel': {
+        if (!state.cardEdit) break;
+        state.cardEdit.data.relationships.splice(Number(el.dataset.index), 1);
+        renderOverlay();
+        break;
+      }
       case 'save-card':
         saveCardRevision();
         break;
@@ -7743,6 +7895,10 @@
         renderCardGrid();
         return;
       }
+      if (t.dataset && t.dataset.cardRel) {
+        onCardRelationInput(t);
+        return;
+      }
       if (t.dataset && t.dataset.cardField) {
         onCardFieldInput(t);
         return;
@@ -7770,6 +7926,10 @@
             ? state.publish.attachIds.map(String).filter((id) => eligible.some((m) => String(m.id) === id))
             : eligible.map((m) => String(m.id));
         renderOverlay();
+        return;
+      }
+      if (t.dataset && t.dataset.cardRel === 'target') {
+        onCardRelationInput(t);
         return;
       }
       if (t.id === 'postCoverInput') {
